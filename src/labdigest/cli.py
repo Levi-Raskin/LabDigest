@@ -112,12 +112,16 @@ class Session:
         return Store(self.cfg.db_path)
 
 
-def open_session(ctx: typer.Context, config: Optional[Path], verbose: bool) -> Session:
+def open_session(ctx: typer.Context, config: Optional[Path], verbose: bool, skip_gates: bool = False) -> Session:
     obj = ctx.obj or {}
     verbose = bool(verbose or obj.get("verbose"))
     _VERBOSE["on"] = verbose
     cfg = load_config(config or obj.get("config"))
     setup_logging(cfg.log_dir, verbose)
+    # Server mode only: watch memory for as long as this command runs (never armed in local mode).
+    from labdigest import ramguard
+
+    ramguard.arm(cfg, skip_gates=skip_gates)
     return Session(cfg, verbose)
 
 
@@ -211,13 +215,14 @@ def doctor(
     only: Annotated[Optional[str], typer.Option("--only", help="Check one item: python, llama, judge-model, embed-model, smtp, imap, feedback, openalex, pubmed, gates, disk, timezone.")] = None,
     quick: Annotated[bool, typer.Option("--quick", help="Do not load the models (file checks only).")] = False,
     send_test: Annotated[bool, typer.Option("--send-test", help="Also send one short test message, to OWNER_EMAIL only.")] = False,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
     """Check every dependency and say, in plain words, what to do about each failure."""
     from labdigest.doctor import format_results, run_doctor
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     results = run_doctor(sess.cfg, only=only, quick=quick, send_test=send_test)
     say(format_results(results))
     if any(r.status == "FAIL" for r in results):
@@ -235,13 +240,16 @@ def preflight(
     """Measure the resource gates and check the dependencies, as a run would, without running anything."""
     from labdigest.preflight import run_preflight
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     with sess.store() as store:
         res = run_preflight(sess.cfg, store, skip_gates=skip_gates)
     if sess.cfg.mode == "local":
         say("Local mode: the resource guard is off (it exists only in the server config).")
     elif skip_gates:
         say("--skip-gates: the resource guard was not applied.")
+    from labdigest import ramguard
+
+    say(ramguard.describe(sess.cfg, skip_gates=skip_gates))
     if res.measured:
         say("Measured: " + ", ".join(f"{k}={v}" for k, v in res.measured.items()))
     for c in res.checks:
@@ -263,7 +271,7 @@ def smoke_test(
     """A small end-to-end test with a PASS/FAIL checklist. Sends nothing; uses its own folder data/smoke/."""
     from labdigest.smoke import format_smoke, run_smoke
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     say("Smoke test: judges a handful of papers with the real model and writes one sample digest. Nothing is emailed.")
     rep = run_smoke(sess.cfg, offline=offline, skip_gates=skip_gates, progress=lambda m: say("  ... " + m))
     say("")
@@ -279,6 +287,7 @@ def benchmark(
     papers: Annotated[int, typer.Option("--papers", "-n", help="How many papers to time.")] = 20,
     profile: ProfileOpt = None,
     no_embed: Annotated[bool, typer.Option("--no-embed", help="Skip the embedding timing.")] = False,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
@@ -286,7 +295,7 @@ def benchmark(
     from labdigest.benchmark import format_benchmark, run_benchmark
     from labdigest.profiles import load_profiles
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     profiles = load_profiles(sess.cfg, enabled_only=True)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False)[0] if profile else (profiles[0] if profiles else None)
     with sess.store() as store:
@@ -310,6 +319,11 @@ def status(
     with sess.store() as store:
         pending = wizard_for(sess, store).pending_ids()
         say(status_text(sess.cfg, store, load_profiles(sess.cfg), n, pending))
+    from labdigest import ramguard
+
+    killed = ramguard.last_kill(sess.cfg)
+    if killed:
+        say(f"\nLast time the RAM guard ended a run: {killed}\n(Every such event is listed in data/ram-guard-kill.txt.)")
 
 
 # --------------------------------------------------------------------------- the nightly pipeline
@@ -355,7 +369,7 @@ def run(
 
     if send and dry_run:
         raise UserError("--send and --dry-run contradict each other; pick one")
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     opts = RunOptions(profile=profile, send=send, since=parse_date(since), replay=replay, no_retry=no_retry,
                       skip_gates=skip_gates, no_fetch=no_fetch)
     say("Starting a SEND run: real email goes to each profile's own address." if send else "Starting a dry run: digests are written to data/outbox/, nothing is emailed.")
@@ -399,13 +413,14 @@ def judge_cmd(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     days: Annotated[int, typer.Option("--days", help="Judge stored papers published in the last N days.")] = 7,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
     """Judge stored papers that a profile has not scored yet (starts the local model, stops it afterwards)."""
     from labdigest.stages import judge_stored
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     with sess.store() as store:
         for lp in pick_profiles(sess.cfg, profile):
             r = judge_stored(sess.cfg, store, lp, days=days)
@@ -473,6 +488,7 @@ def add_user_cmd(
     institution: Annotated[Optional[str], typer.Option("--institution", help="Helps order name-search matches.")] = None,
     pick: Annotated[Optional[int], typer.Option("--pick", help="Which name-search match is the person (the first run lists them).")] = None,
     profile: ProfileOpt = None,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
@@ -481,7 +497,7 @@ def add_user_cmd(
     from labdigest.stages import Models
     from labdigest.wizard import ConsoleIO
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     inp = _inputs_from_options(name=profile or (slug_name(name) if name else ""), orcid=orcid, openalex_author=openalex_author,
                                full_name=name, institution=institution, pick=pick, dois=None, bib=None, docs=None, notes=None,
                                since_year=None, max_works=80, literatures=None, email=email)
@@ -508,6 +524,7 @@ def bootstrap(
     literatures: Annotated[Optional[int], typer.Option("--literatures", help="Force this many literature sections (default: chosen automatically).")] = None,
     email: Annotated[Optional[str], typer.Option("--email")] = None,
     accept: Annotated[bool, typer.Option("--accept", help="Promote the reviewed drafts to the live files (live files are backed up first).")] = False,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
@@ -517,7 +534,7 @@ def bootstrap(
     from labdigest.stages import Models, chat_fn
     from labdigest.util import env_get
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     cfg = sess.cfg
     if accept:
         files = bs.accept(cfg, profile)
@@ -626,6 +643,7 @@ def calibrate(
     profile: ProfileOpt = None,
     stream_limit: Annotated[int, typer.Option("--stream-limit", help="At most this many recent papers are judged for the volume estimate.")] = 300,
     dry: Annotated[bool, typer.Option("--no-write", help="Show the report without saving the threshold.")] = False,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
@@ -633,7 +651,7 @@ def calibrate(
     from labdigest.calibrate import format_report
     from labdigest.stages import calibrate_profile
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
     with sess.store() as store:
         res = calibrate_profile(sess.cfg, store, lp, progress=lambda m: say("  " + m), stream_limit=stream_limit, write=not dry)
@@ -647,6 +665,7 @@ def preview(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     days: Annotated[int, typer.Option("--days")] = 7,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
@@ -655,7 +674,7 @@ def preview(
     from labdigest.stages import Models
     from labdigest.tools import preview as make_preview
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
     with sess.store() as store, Models(sess.cfg).judge() as srv:
         pv = make_preview(sess.cfg, store, lp, Judge(srv, lp), days=days)
@@ -670,6 +689,7 @@ def rescore(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     days: Annotated[int, typer.Option("--days")] = 7,
+    skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
@@ -678,7 +698,7 @@ def rescore(
     from labdigest.stages import Models
     from labdigest.tools import rescore as do_rescore
 
-    sess = open_session(ctx, config, verbose)
+    sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
     with sess.store() as store, Models(sess.cfg).judge() as srv:
         st, n_recent = do_rescore(sess.cfg, store, lp, Judge(srv, lp), days=days)

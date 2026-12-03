@@ -101,8 +101,18 @@ The guard (minimum free RAM and idle CPU cores before a nightly run starts) exis
 (`config.server.yaml`). In local mode nothing is checked or blocked; `doctor` and `preflight` only print the
 measurements. On the server the guard blocks the run and the run retries every 30 minutes until 06:00, then emails
 the reason. To test the guard from another computer without enough memory, pass **`--skip-gates`**
-(`run`, `preflight`, `smoke-test`); the run then says it was skipped.
+(every command that can load the model takes it: `run`, `preflight`, `smoke-test`, `doctor`, `benchmark`, `judge`,
+`add-user`, `bootstrap`, `calibrate`, `preview`, `rescore`); the run then says it was skipped.
 `1 GB` means 1024³ bytes everywhere.
+
+**RAM watchdog (server only).** While any command runs in server mode, memory is checked every 5 seconds. If it goes
+over `resources.max_used_ram_gb` (100 in `config.server.yaml`), the llama.cpp servers are killed, the reason is written
+to the log and to `data/ram-guard-kill.txt`, and then the run itself is killed (exit status 137, as for any SIGKILL; under
+systemd that triggers the failure alert). By default (`resources.ram_scope: process`) it counts the memory of labdigest
+plus the model servers it started, including memory-mapped model pages, so other people's jobs on a shared server cannot
+make it kill itself; `ram_scope: system` counts the whole machine instead. `max_used_ram_gb: 0` turns it off, and
+`--skip-gates` skips it for one command. It is never armed in local mode. `labdigest status` shows the last time it fired,
+and `doctor --only gates` / `preflight` say whether it is armed.
 
 ## 4. Your first run, step by step
 
@@ -198,7 +208,7 @@ Everything is the same code; only the config file changes. Do these in order.
 8. Watch the first two nights with `labdigest status`.
 
 Server specifics: the resource guard is enforced (50 GB RAM, 5 idle cores; the run waits and retries until
-06:00, then emails the reason), the timer fires at the server's local time (`doctor --only timezone` checks it), and
+06:00, then emails the reason) and the RAM watchdog kills a run that uses more than 100 GB, the timer fires at the server's local time (`doctor --only timezone` checks it), and
 `deploy/alert.py` (a standard-library-only script) emails a last-resort alert if the Python environment itself is
 broken. The files in `deploy/*.example` are inert templates; nothing in this project schedules itself.
 
@@ -471,6 +481,7 @@ tests/             the test suite (python -m pytest, from the activated .venv; n
 * "LLM server failed to start": `labdigest doctor --only llama` and `--only judge-model`. The first load of a 17 GB
   file can take minutes; `llm.start_timeout_seconds` sets the wait.
 * A model that answers wrongly or in the wrong shape: `labdigest benchmark` compares the three answer strategies.
+* A run on the server ended with exit status 137 and `RAM guard` in the log: the watchdog saw more than `resources.max_used_ram_gb` in use (see `data/ram-guard-kill.txt` for the numbers). Find out why the memory grew (`labdigest benchmark`, a smaller `llm.judge.ctx_size`), or raise the limit on purpose; `--skip-gates` skips it for one command.
 * Two runs at once are impossible: a second one logs that and exits (lock file `data/run.lock`).
 * Logs are in `data/logs/labdigest.log`; secrets are masked there.
 * Tests: `bash scripts/setup.sh --dev`, then `.venv/bin/python -m pytest`. They use a fake model server and never touch the

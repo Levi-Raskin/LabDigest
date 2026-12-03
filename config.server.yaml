@@ -38,6 +38,12 @@ resources:
   cpu_mode: idle                   # idle | total
   cpu_sample_seconds: 10
   min_free_disk_gb: 5
+  # RAM watchdog: while a command runs, memory is checked every few seconds. Above this many GB
+  # the llama.cpp servers and the run itself are killed (exit status 137) and the reason is logged
+  # and written to data/ram-guard-kill.txt. 0 turns it off; --skip-gates skips it for one command.
+  max_used_ram_gb: 100
+  ram_scope: process               # process = labdigest + its model servers | system = the whole machine
+  ram_check_seconds: 5
 retry: {enabled: true, interval_minutes: 30, give_up_at: "06:00"}
 schedule: {time: "03:00"}          # informational: used in failure notices and the deploy/ examples
 run: {time_budget_until: "06:30", max_papers: 5000}

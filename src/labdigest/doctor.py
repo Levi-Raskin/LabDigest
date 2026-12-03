@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from email.message import EmailMessage
 from pathlib import Path
 
+from labdigest import ramguard
 from labdigest.config import Config
 from labdigest.http import make_http
 from labdigest.preflight import check_gates, measure_idle_cores, measure_ram_available
@@ -265,6 +266,12 @@ def check_pubmed(cfg: Config) -> DoctorResult:
 
 
 def check_gates_item(cfg: Config) -> DoctorResult:
+    res = _gates_item(cfg)
+    res.detail = f"{res.detail} {ramguard.describe(cfg)}".strip()
+    return res
+
+
+def _gates_item(cfg: Config) -> DoctorResult:
     r = cfg.resources
     if cfg.guards_enforced:
         checks, m = check_gates(cfg)

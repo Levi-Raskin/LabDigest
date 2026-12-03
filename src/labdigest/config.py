@@ -67,6 +67,10 @@ class ResourcesCfg(_Strict):
     cpu_mode: Literal["idle", "total"] = "idle"
     cpu_sample_seconds: float = 10
     min_free_disk_gb: float = 5
+    # RAM watchdog (see ramguard.py): ends the run when used memory goes over this many GB. 0 = off.
+    max_used_ram_gb: float = Field(100, ge=0)
+    ram_scope: Literal["process", "system"] = "process"  # labdigest + its model servers, or the whole machine
+    ram_check_seconds: float = Field(5, gt=0)
 
 
 class RetryCfg(_Strict):

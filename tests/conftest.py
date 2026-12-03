@@ -123,3 +123,12 @@ def profile(cfg) -> LoadedProfile:
 @pytest.fixture
 def papers() -> list[Paper]:
     return make_papers()
+
+
+@pytest.fixture(autouse=True)
+def _no_leftover_ram_watchdog():
+    """A test that arms the server-only RAM watchdog must not leave its thread running for the next test."""
+    yield
+    from labdigest import ramguard
+
+    ramguard.disarm()
