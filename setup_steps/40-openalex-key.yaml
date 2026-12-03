@@ -1,0 +1,32 @@
+id: openalex-key
+order: 40
+milestone: M2
+scope: both
+optional: false
+title: OpenAlex API key
+why: OpenAlex is a free index of scholarly papers. labdigest needs a free key to read it, and also to look up your own publications when it builds your profile.
+cost: free, about two minutes
+ask: >-
+  OpenAlex is a free index of scholarly papers. The program needs a free key to read it, and also to look up your own publications when it
+  builds your profile. Takes about two minutes, no cost. Want to do it now?
+detect: openalex-key-present
+groups:
+  - title: Create the account and copy the key
+    steps:
+      - "In a web browser go to https://openalex.org/signup and create an account (OpenAlex says it takes about 30 seconds). If it emails a confirmation link, click it."
+      - "Sign in and open https://openalex.org/settings/api-key (in the site menus: Settings, then API key). Your key appears there. Copy it."
+      - "Come back to this terminal. Paste the key at the hidden prompt below and press Enter. Nothing shows on screen while you paste; that is normal."
+collect:
+  - env: OPENALEX_API_KEY
+    prompt: "Paste your OpenAlex key (hidden), then press Enter"
+    secret: true
+    strip_spaces: true
+know:
+  - "A free account gets a daily budget of $1 of API use, and a free key gives ten times the budget of using no key. A brand-new account may spend its first dollar slowly, so the first profile bootstrap can take longer."
+  - "`labdigest doctor` shows the remaining budget through https://api.openalex.org/rate-limit?api_key=<key>, which does not use any budget."
+verify:
+  doctor: openalex
+troubleshoot:
+  - "A stray space or missing characters in the pasted key (paste it again)."
+  - "The account email was never confirmed (open the confirmation email from OpenAlex)."
+  - "A blocked network connection (describe the error text you see; never the key)."

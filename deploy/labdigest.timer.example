@@ -1,0 +1,12 @@
+# labdigest never installs or starts this itself. You install it: `labdigest install-timer --apply` (asks first) or by copying it.
+[Unit]
+Description=labdigest nightly timer
+
+[Timer]
+# Local time of the machine it runs on (from schedule.time in the config file).
+OnCalendar=*-*-* @TIME@:00
+# Persistent: a night missed because the server was off runs when it comes back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

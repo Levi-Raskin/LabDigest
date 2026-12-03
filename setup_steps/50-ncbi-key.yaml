@@ -1,0 +1,31 @@
+id: ncbi-key
+order: 50
+milestone: M2
+scope: both
+optional: true
+unchecked: true
+title: NCBI API key for PubMed
+why: PubMed works without a key. A free key raises the speed limit from 3 requests per second to 10, which makes nightly runs faster.
+cost: free, about three minutes
+ask: >-
+  PubMed works without this, but a free key raises the speed limit from 3 requests per second to 10, which makes nightly runs faster.
+  Totally optional. Want to set it up, or skip?
+detect: ncbi-key-present
+groups:
+  - title: Create the key
+    steps:
+      - "Go to https://www.ncbi.nlm.nih.gov/ and click Log in. Choose to register if you have no account; the page offers sign-in through existing accounts such as Google or ORCID. Describe what you see if it is unclear."
+      - "Once signed in, click your username at the top right of any NCBI page and choose Account settings."
+      - "Scroll to API Key Management and click Create an API Key. Copy the key."
+      - "Paste it at the hidden prompt below."
+collect:
+  - env: NCBI_API_KEY
+    prompt: "Paste your NCBI key (hidden), then press Enter"
+    secret: true
+    strip_spaces: true
+know:
+  - "labdigest stays at 2.5 requests per second without a key and 8 with one, below the published limits."
+verify:
+  doctor: pubmed
+troubleshoot:
+  - "The key was pasted with a mistake: run this step again, or remove the NCBI_API_KEY line from .env (PubMed works without it)."

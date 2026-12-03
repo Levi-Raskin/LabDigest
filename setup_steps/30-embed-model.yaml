@@ -1,0 +1,29 @@
+id: embed-model
+order: 30
+milestone: M0
+scope: both
+optional: true
+title: The small embedding model
+why: >-
+  A second, tiny model turns each paper into a list of numbers so that obviously unrelated papers can be skipped before the big model reads them (the prefilter). It is also used to group your own publications when your profile is drafted. Without it everything still works: the judge reads every paper, and drafting falls back to a simpler method.
+cost: free; 36.7 MB
+ask: >-
+  The program can use a small second model to pre-sort papers. It is only 36.7 MB (the file `bge-small-en-v1.5-q8_0.gguf` from the Hugging Face
+  repository `ggml-org/bge-small-en-v1.5-Q8_0-GGUF`, MIT-licensed). It is optional: nothing breaks without it. Want to download it now?
+detect: embed-model-file
+repo: ggml-org/bge-small-en-v1.5-Q8_0-GGUF
+file_pattern: "bge-small-en-v1.5-q8_0.gguf"
+config_key: embed
+embed_defaults:
+  model: bge-small-en-v1.5
+  ctx_size: 512
+groups:
+  - title: Download
+    steps:
+      - "The wizard shows the exact repository, file name and size, then downloads the file into this project's `models/` folder after you say yes."
+      - "Afterwards it records the model in `data/settings.override.yaml` (your own config file is not touched) and offers to turn the prefilter on."
+      - "To use a different embedding model, put its `.gguf` in `models/` and set `llm.embed.gguf`, `llm.embed.model` and `llm.embed.ctx_size` in your config."
+verify:
+  doctor: embed-model
+troubleshoot:
+  - "A test sentence must turn into a vector (the check prints its length). If the server fails to start, llama.cpp may be too old: see the llama-cpp step."

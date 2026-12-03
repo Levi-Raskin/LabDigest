@@ -1,0 +1,17 @@
+# labdigest never installs or starts this itself. You install it: `labdigest install-timer --apply` (asks first) or by copying it.
+#
+# The command below contains --send. That flag is what makes the nightly run email real
+# digests (only to the addresses in .env). Remove it for a run that only writes data/outbox/.
+[Unit]
+Description=labdigest nightly literature digest
+OnFailure=labdigest-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+EnvironmentFile=@REPO@/.env
+ExecStart=@LABDIGEST@ --config @CONFIG@ run --send
+Nice=19
+IOSchedulingClass=idle
+# Long enough for the retry loop (it keeps trying until retry.give_up_at).
+TimeoutStartSec=5h

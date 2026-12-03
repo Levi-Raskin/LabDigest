@@ -1,0 +1,34 @@
+id: llama-cpp
+order: 10
+milestone: M0
+scope: both
+optional: false
+title: Install llama.cpp
+why: llama.cpp is the free program that runs the AI model on this computer. labdigest starts and stops it for you, so you never run a server yourself.
+cost: free, about five minutes
+ask: >-
+  llama.cpp is the free program that runs the AI model on this computer. Installing it takes about five minutes and costs nothing.
+  Want to do it now? (Which system is this: Mac, Windows or Linux? The wizard already sees: {platform}.)
+detect: llama
+groups:
+  - title: Pick the first option that works for you
+    steps:
+      - "Mac or Linux with Homebrew: open Terminal and run `brew install llama.cpp`. If `brew` is not found, use the prebuilt download below."
+      - "Windows: open PowerShell and run `winget install llama.cpp`."
+      - "Prebuilt download (also the way to install on the Linux server without admin rights): open https://github.com/ggml-org/llama.cpp/releases and pick the newest release."
+      - "Download the file for your system: `llama-b<number>-bin-macos-arm64.tar.gz` for an Apple-silicon Mac, `llama-b<number>-bin-ubuntu-x64.tar.gz` for Linux (the `vulkan` variant only if the machine has a supported GPU), or `llama-b<number>-bin-win-cpu-x64.zip` for Windows."
+      - "Extract it into this project's `bin/` folder and check where the program files landed (you should see a file called `llama-server`, or a program called `llama` that has a `serve` command). If the release page shows no file for your system, describe what the page lists."
+      - "Last resort, build from source: `git clone https://github.com/ggml-org/llama.cpp.git`, then `cd llama.cpp`, `cmake -B build`, `cmake --build build -j`. This needs `git`, `cmake` and a C++ compiler, so ask for help installing those first."
+actions:
+  - platform: darwin
+    requires: brew
+    show: brew install llama.cpp
+    argv: [brew, install, llama.cpp]
+    explain: Homebrew downloads and installs the llama.cpp programs into its own folder on this Mac. This is outside the project folder, so it asks first.
+know:
+  - "The llama.cpp pages disagree about the command that starts the server: some use a program called `llama-server`, the Inkling model card uses a `llama serve` subcommand of a newer single program. labdigest tries each candidate with `--help` and uses the one that works (or the one you set in `llm.server_cmd`). No build number is hard-coded."
+verify:
+  doctor: llama
+troubleshoot:
+  - "If a package-manager install runs but the model later fails with an unknown-architecture error, the package is too old: switch to the prebuilt download or a source build."
+  - "If the program is installed but labdigest cannot find it, set `llm.server_cmd` in your config file, for example `[/opt/homebrew/bin/llama-server]` or `[bin/llama, serve]`."

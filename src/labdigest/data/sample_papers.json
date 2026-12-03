@@ -1,0 +1,20 @@
+{
+  "_note": "FICTIONAL sample papers used only by `labdigest smoke-test` and `labdigest doctor`. They are not real publications.",
+  "papers": [
+    {"source": "biorxiv", "title": "A coalescent method for detecting polymorphism in small sequence samples",
+     "abstract": "We present a coalescent based Bayesian method for detecting polymorphism in small samples of aligned DNA sequences. The method places a prior on the genealogy and reports posterior support for each variable site, and we show on simulated data that it recovers true variable sites at low coverage better than a frequency threshold.",
+     "authors": ["Ada Example", "Alan Sample", "Grace Demo"], "doi": "10.1234/sample.0001", "journal": "bioRxiv", "published_at": "2026-12-01", "categories": ["evolutionary_biology"]},
+    {"source": "arxiv", "title": "Scalable phylogenetic inference with coalescent priors",
+     "abstract": "Phylogenetic inference with coalescent priors scales to thousands of taxa when the tree sampler uses a new set of proposals. We describe the sampler, prove that it targets the correct posterior, and compare run time against two widely used programs on simulated alignments.",
+     "authors": ["Barbara Example"], "arxiv_id": "2612.90002", "journal": "arXiv", "published_at": "2026-12-02", "categories": ["q-bio.PE"]},
+    {"source": "biorxiv", "title": "Population structure inferred from low coverage genomes using a Bayesian polymorphism model",
+     "abstract": "Low coverage genome sequencing makes it hard to call variants, which biases estimates of population structure. We extend a Bayesian polymorphism model to jointly infer variable sites and ancestry proportions and apply it to a panel of archaeological samples.",
+     "authors": ["Carl Demo", "Dana Sample"], "doi": "10.1234/sample.0003", "journal": "bioRxiv", "published_at": "2026-12-02", "categories": ["genomics"]},
+    {"source": "biorxiv", "title": "Gut microbiome shifts after antibiotic treatment in mice",
+     "abstract": "We measured gut microbiome composition in mice across three antibiotic regimens over twelve weeks and report which bacterial families recover and which do not after treatment stops.",
+     "authors": ["Rosalind Example"], "doi": "10.1234/sample.0004", "journal": "bioRxiv", "published_at": "2026-12-02", "categories": ["microbiology"]},
+    {"source": "arxiv", "title": "Graph neural networks for short term traffic prediction",
+     "abstract": "A graph neural network with attention predicts traffic flow in cities using road sensor networks. We evaluate on two public traffic data sets and compare with recurrent baselines.",
+     "authors": ["Claude Example"], "arxiv_id": "2612.90005", "journal": "arXiv", "published_at": "2026-12-02", "categories": ["cs.LG"]}
+  ]
+}

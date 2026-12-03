@@ -1,0 +1,29 @@
+id: first-user
+order: 60
+milestone: M6
+scope: both
+optional: false
+title: Add yourself as the first user
+why: To learn what you work on, labdigest starts from your own publications and drafts your profile for you to review. Nobody writes a profile from scratch and nobody scores papers by hand.
+cost: free, about ten to twenty minutes including reading the drafts
+ask: >-
+  To learn what you work on, the program starts from your own publications. Do you have an ORCID iD? It looks like four groups of four digits,
+  for example 0000-0000-0000-0000, and is shown at the top of your page on https://orcid.org once signed in. If you do not have one, it is free
+  and takes a few minutes at https://orcid.org/register. (No ORCID? Say so and a name search will be offered instead.)
+unchecked: true
+detect: profile-exists
+custom: add-user
+groups:
+  - title: What happens
+    steps:
+      - "The wizard runs `labdigest add-user` for you. It asks for your name, your email address and your ORCID (or searches OpenAlex for your name and shows the best few matches for you to pick by number; this only confirms who you are, it is not rating papers)."
+      - "It shows your total works and the five newest titles and asks: Is this you? Anything missing? You can add more through DOIs or PDFs, and say how many years back to look."
+      - "It drafts `interests.md` and `profile.yaml` from your own papers, lets you review them, runs `calibrate` (it sets the threshold from your own work, no labelling) and `preview` (the digest you would have received over the last week), and only then asks whether to enable your profile."
+      - "Nothing in this step sends email."
+know:
+  - "For later lab members, `labdigest add-user` runs the same flow with their ORCID. They never need keys: all server-side steps stay with you."
+verify:
+  custom: first-user
+troubleshoot:
+  - "If OpenAlex finds no works for the ORCID, the ORCID record may have no works linked yet: use the name search, or give a list of DOIs with `--dois`."
+  - "If the drafts say 'guess: confirm or delete', that is intended: read each one and confirm or delete it."

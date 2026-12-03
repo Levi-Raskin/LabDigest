@@ -1,0 +1,61 @@
+id: mail-account
+order: 70
+milestone: S2
+scope: both
+optional: false
+unchecked: true
+title: The lab's own email account
+why: labdigest sends the digest from an email account of its own and reads your feedback replies there. Its password is stored on the lab server, so it must never be your personal or university password.
+cost: free, about ten minutes, and a phone for one verification code
+ask: >-
+  The program sends the digest from an email account of its own and reads your feedback replies there. I recommend a brand-new free Gmail account
+  just for this, because its password will be stored on the lab server and should never be your personal or university password. It takes about
+  ten minutes and you will need a phone for one verification code. Want to do it now?
+detect: mail-login-present
+groups:
+  - title: "Part A: create the account"
+    steps:
+      - "Open https://accounts.google.com/signup in a browser, ideally a private window so it does not mix with your own accounts."
+      - "Choose a name and address like `labdigest.yourlab@gmail.com`. Write the address down: it is the sender, and the place feedback replies go."
+      - "Finish the sign-up. Google may ask for a phone number to verify the account."
+      - "Work, school and other organization accounts often do not offer the app-password feature, and neither do accounts enrolled in Google's Advanced Protection. That is why this must be a plain personal Gmail account."
+  - title: "Part B: turn on 2-Step Verification (Google requires this before it will create an app password)"
+    steps:
+      - "Go to https://myaccount.google.com and open the Security section."
+      - "Under how you sign in to Google, choose 2-Step Verification and follow the prompts."
+      - "Pick a method that uses your phone: Google prompts on the phone, an authenticator app, or text-message codes. Do not set up security keys or passkeys only: Google hides app passwords if security keys are the only second step."
+      - "Save the backup codes somewhere safe, for example a password manager or printed paper."
+  - title: "Part C: create the app password (a 16-character password that lets one program use the account without the real password and without the phone prompt)"
+    steps:
+      - "Go to https://myaccount.google.com/apppasswords and sign in if asked. If the page says the setting is not available, the likely causes are: 2-Step Verification is not on, only security keys were set up, this is a work or school account, or Advanced Protection is on."
+      - "Name it `labdigest` and click Create."
+      - "Google shows the 16-character password once. Copy it now. If you lose it, delete it on the same page and create a new one."
+      - "Paste it at the hidden prompt below. Spaces are ignored."
+collect:
+  - env: SMTP_USER
+    prompt: "The new Gmail address (the full address, for example labdigest.yourlab@gmail.com)"
+    secret: false
+    strip_spaces: true
+    pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  - env: SMTP_PASSWORD
+    prompt: "Paste the 16-character app password (hidden), then press Enter"
+    secret: true
+    strip_spaces: true
+  - env: OWNER_EMAIL
+    prompt: "YOUR OWN email address: the only address real digests are ever sent to (not the lab account)"
+    secret: false
+    strip_spaces: true
+    pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    skip_if_set: true
+know:
+  - "Create a second app password named `labdigest-server` when setting up the server: Google shows each one only once and separate ones can be revoked separately. Changing the Google account's own password revokes all app passwords; if that ever happens, the failure email names `labdigest setup --only mail-account`."
+  - "Google's own page says app passwords are unnecessary in most cases. A program with no browser running at 3am on a server is the case they are still for. If Google removes the feature, the fallback is any mail provider or university mail server that allows a password login for SMTP and IMAP: ask for its server names and ports (the wizard can write a draft message to your IT department)."
+  - "IMAP is the way a program reads a mailbox; labdigest needs it only to read your feedback replies. On a personal Gmail account there is nothing to switch on: Google says IMAP is always on, and the old 'Enable IMAP' button in Settings was removed in January 2025. Ignore older guides that say to turn it on. On a Google Workspace account an administrator may need to enable it."
+  - "These values are already set in the config, so you never type them: sending server smtp.gmail.com port 587 (STARTTLS, with port 465 SSL as the fallback); reading server imap.gmail.com port 993 (SSL/TLS); username the full Gmail address; password the app password."
+verify:
+  doctor: [smtp, imap]
+troubleshoot:
+  - "The address typed with a mistake."
+  - "The app password pasted with a character missing (spaces are ignored)."
+  - "2-Step Verification no longer on, or the app password revoked."
+  - "Describe the exact error text you see. Never paste the password."

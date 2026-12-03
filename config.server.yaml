@@ -1,0 +1,63 @@
+# SERVER configuration (the Linux machine that runs the nightly job).
+# Same code as the laptop; only this file differs.
+#
+# No email addresses and no secrets live in this file: they come from .env.
+# Nothing here installs or starts a scheduler. See deploy/ and README.md.
+
+mode: server
+timezone: ""                       # empty = the server's own timezone
+
+paths: {data_dir: data, profiles_dir: profiles, models_dir: models}
+
+llm:
+  backend: managed                 # labdigest starts and stops llama.cpp itself on 127.0.0.1
+  endpoint: ""                     # external backend only
+  server_cmd: auto                 # bin/llama-server, bin/llama, or PATH; or set an explicit command
+  host: 127.0.0.1
+  port: 0
+  threads: auto
+  start_timeout_seconds: 900
+  extra_server_args: []
+  judge:
+    model: Inkling-2-Mini
+    gguf: models/Inkling-2-Mini-IQ4_NL.gguf    # copy or download the same quantization here
+    ctx_size: 16384
+    max_output_tokens: 1500
+    reasoning_effort: minimal
+    temperature: 0
+    parallel: 1
+  embed: {model: "", gguf: "", ctx_size: 2048}
+
+# The resource guard: ENFORCED here. A run starts only with this much free capacity;
+# otherwise it waits, retries, and emails the reason if it never gets going.
+# Test it from another computer with:  labdigest run --config config.server.yaml --skip-gates
+resources:
+  enforce: true
+  min_ram_gb: 50                   # 1 GB = 1024**3 bytes; available RAM (MemAvailable), cgroup-aware
+  min_cpu_cores: 5                 # idle cores right now, capped by affinity and cgroup quota
+  cpu_mode: idle                   # idle | total
+  cpu_sample_seconds: 10
+  min_free_disk_gb: 5
+retry: {enabled: true, interval_minutes: 30, give_up_at: "06:00"}
+schedule: {time: "03:00"}          # informational: used in failure notices and the deploy/ examples
+run: {time_budget_until: "06:30", max_papers: 5000}
+fetch: {initial_days: 3}
+calibration: {target_recall: 0.90, min_recall: 0.75, max_items_per_week: 25, stream_days: 14, negatives_per_positive: 3}
+
+email:
+  smtp: {host: smtp.gmail.com, port: 587, security: starttls}
+  from: ${SMTP_USER}
+  admin: ${ADMIN_EMAIL:-${OWNER_EMAIL}}
+  heartbeat: weekly
+
+feedback:
+  source: imap
+  imap_host: imap.gmail.com
+  imap_port: 993
+  address: ${SMTP_USER}
+  max_examples: 8
+
+prefilter: {enabled: false, top_n: 150, min_sim: 0.35}
+
+journals: {}
+journal_groups: {}

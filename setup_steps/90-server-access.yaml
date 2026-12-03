@@ -1,0 +1,25 @@
+id: server-access
+order: 90
+milestone: S1
+scope: server
+optional: false
+unchecked: true
+title: Server access and copying the project
+why: Moving labdigest to the lab's Linux server needs a login there and a copy of the project (without the large and secret parts).
+cost: free; depends on your administrator
+ask: >-
+  Now the Linux server. I need three things: its address, your username on it, and a way to log in. Have you logged into it before?
+  If not, the wizard can write a message to your lab's system administrator asking for these.
+groups:
+  - title: Message to the administrator (if you need access)
+    steps:
+      - "Ask for: access to run a small nightly job under your own account with no admin rights; about 50 GB of free memory, 5 free CPU cores and 25 GB of disk overnight starting at 03:00; outgoing connections to arxiv.org, biorxiv.org, ncbi.nlm.nih.gov, openalex.org and huggingface.co on the web port, and to smtp.gmail.com (port 587) and imap.gmail.com (port 993); and permission to keep user services running while you are logged out (`loginctl enable-linger`)."
+  - title: Log in and copy the project
+    steps:
+      - "Open Terminal (Mac or Linux) or PowerShell (Windows) and run `ssh username@server-address`. A first-time question about trusting the server is normal: type `yes`."
+      - "From the laptop, copy the project without the heavy and secret parts: `rsync -av --exclude /data --exclude '/models*' --exclude /.env --exclude /.venv --exclude /bin --exclude /.git --exclude __pycache__ ./ username@server-address:~/labdigest/`. (Each --exclude skips something: `/data` is your database, `/models*` the big model files, `/.env` your secrets, `/.venv` the laptop's Python environment, `/bin` the laptop's llama.cpp, `/.git` the history. The leading slash means only the top-level folder of that name: a plain `--exclude data` would also skip the program's own `src/labdigest/data` and break it.) If `rsync` is missing, use `scp -r` for the folders you need, leaving out the same ones."
+      - "On the server run `nproc` and `free -g` and read the results, so you can see whether the 5-core and 50 GB gates are realistic."
+verify:
+  manual: "Does `ssh` log in, and does `ls ~/labdigest` show the project?"
+troubleshoot:
+  - "If ssh says 'permission denied', ask the administrator whether your account is enabled and which key or password to use."

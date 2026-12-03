@@ -1,0 +1,68 @@
+# LOCAL configuration (your laptop). Built and tested here first.
+#
+# No email addresses and no secrets live in this file: they come from .env
+# (see .env.example). Values written as ${NAME} are read from .env.
+#
+# There is NO memory/CPU guard in local mode. (The guard exists only in
+# config.server.yaml; `mode: local` never runs it.)
+
+mode: local
+timezone: America/Los_Angeles
+
+paths: {data_dir: data, profiles_dir: profiles, models_dir: models}
+
+llm:
+  # managed = labdigest starts llama.cpp itself on 127.0.0.1 (a free port) and stops it
+  # when each stage ends. You never start or stop a model server yourself.
+  # external = use a server you already run; set `endpoint` (or LABDIGEST_LLM_ENDPOINT in .env).
+  backend: managed
+  endpoint: ""                     # external backend only, e.g. http://127.0.0.1:8080/v1
+  # auto = look for bin/llama-server, bin/llama (uses "serve"), then PATH. Or set e.g.
+  # server_cmd: [/opt/homebrew/bin/llama-server]
+  server_cmd: auto
+  host: 127.0.0.1                  # must be a loopback address
+  port: 0                          # 0 = pick a free port at every start
+  threads: auto
+  start_timeout_seconds: 900       # loading a 17.6 GB model from disk can take a while
+  extra_server_args: []            # e.g. ["--n-gpu-layers", "99"]
+  judge:
+    model: Inkling-2-Mini          # the model name sent to the server and recorded with every score
+    # The quantization already downloaded into this repository (Hugging Face cache layout):
+    gguf: models--ggml-org--Inkling-2-Mini-GGUF/snapshots/e8a2cecf0e78914f07cc27b9be711a9b2c7561d9/Inkling-2-Mini-IQ4_NL.gguf
+    ctx_size: 16384
+    max_output_tokens: 1500        # reasoning tokens count against this
+    reasoning_effort: minimal      # none | minimal | low | medium | high | xhigh | max
+    temperature: 0
+    parallel: 1
+  embed:                           # optional: only needed when prefilter.enabled is true
+    model: ""
+    gguf: ""
+    ctx_size: 2048
+
+retry: {enabled: false}            # no retries on the laptop
+run: {time_budget_until: "06:30", max_papers: 5000}
+fetch: {initial_days: 3}
+calibration: {target_recall: 0.90, min_recall: 0.75, max_items_per_week: 25, stream_days: 14, negatives_per_positive: 3}
+
+email:
+  smtp: {host: smtp.gmail.com, port: 587, security: starttls}
+  from: ${SMTP_USER}
+  admin: ${ADMIN_EMAIL:-${OWNER_EMAIL}}
+  heartbeat: "off"
+
+feedback:
+  source: file                     # read .eml files from data/inbox/ (see `labdigest feedback simulate`)
+  address: ${SMTP_USER}
+  max_examples: 8
+
+# Off until an embedding model is downloaded (see README). Off means every new paper goes to the judge.
+prefilter: {enabled: false, top_n: 150, min_sim: 0.35}
+
+# Journals are config, not magic. Fill these in (or let `labdigest bootstrap` propose them),
+# then run `labdigest resolve-journals`. Example:
+#   journals:
+#     Systematic Biology: {pubmed: Syst Biol}
+#   journal_groups:
+#     systematics: [Systematic Biology, Evolution]
+journals: {}
+journal_groups: {}

@@ -1,0 +1,10 @@
+# labdigest never installs or starts this itself. You install it: `labdigest install-timer --apply` (asks first) or by copying it.
+# Last-resort alert: runs only when labdigest.service fails, even if the Python environment is broken.
+# deploy/alert.py uses the standard library only and reads the SMTP login from .env.
+[Unit]
+Description=labdigest last-resort failure alert
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+ExecStart=/usr/bin/env python3 @REPO@/deploy/alert.py --send --unit labdigest.service --reason "systemd unit failed"

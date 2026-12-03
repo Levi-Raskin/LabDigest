@@ -1,0 +1,4 @@
+# labdigest never installs or starts this itself: you add the line with `crontab -e` if you want it.
+# Fallback for a server without systemd user timers (or when `loginctl enable-linger` is not allowed).
+# flock uses data/cron.lock, not data/run.lock: the run takes run.lock itself and would find it already held.
+@MINUTE@ @HOUR@ * * * cd @REPO@ && flock -n data/cron.lock @LABDIGEST@ --config @CONFIG@ run --send >> data/logs/cron.log 2>&1

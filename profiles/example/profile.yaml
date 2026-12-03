@@ -1,0 +1,16 @@
+# TEMPLATE. Disabled, with no real person in it. `labdigest add-user` drafts a real one for you.
+name: example
+email: ${OWNER_EMAIL}            # read from .env; no address is written in this file
+enabled: false                   # `labdigest profile enable NAME` switches a profile on
+cadence: daily                   # daily | weekdays | weekly
+threshold: auto                  # `labdigest calibrate` chooses it from your own papers
+max_per_digest: 12
+near_miss: {enabled: true, count: 8, min_score: 5}
+literatures:
+  - id: popgen                   # must match "# Literature: popgen" in interests.md
+    title: Population genetics methods
+    arxiv_categories: [q-bio.PE]
+    biorxiv_categories: [evolutionary_biology, genomics]
+    journals: []                 # exact journal names; then run `labdigest resolve-journals`
+    journal_groups: []
+    watch_keywords: [polymorphism, coalescent]

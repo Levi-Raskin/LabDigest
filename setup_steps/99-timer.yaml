@@ -1,0 +1,24 @@
+id: timer
+order: 99
+milestone: S3
+scope: server
+optional: false
+unchecked: true
+title: Turning on the nightly timer
+why: >-
+  The last step is switching on the 03:00 schedule. labdigest never schedules itself: you run the commands below yourself.
+cost: free, about five minutes
+ask: The last step is switching on the 03:00 schedule. The wizard shows the commands first and does not run them for you. OK?
+groups:
+  - title: Switch it on (on the server)
+    steps:
+      - "Print what would be installed, without installing anything: `labdigest --config config.server.yaml install-timer --print-only`."
+      - "Install the user units: `labdigest --config config.server.yaml install-timer --apply` (it asks you to confirm), then `systemctl --user enable --now labdigest.timer` and `loginctl enable-linger $USER`."
+      - "If linger says authentication is required, send your administrator the one-line request `loginctl enable-linger <username>`, or fall back to the cron entry that `install-timer --print-only` prints."
+      - "Run `labdigest --config config.server.yaml run` once by hand. The resource gates may delay it with a plain-language reason. Then run `labdigest status`."
+know:
+  - "Expect an email the next morning only if something was relevant: no email is also a valid outcome."
+verify:
+  manual: "Does `labdigest status` show the timer armed, the next run time and the last run result?"
+troubleshoot:
+  - "`systemctl --user status labdigest.timer` shows whether the timer is armed; `journalctl --user -u labdigest` shows the last run's log."

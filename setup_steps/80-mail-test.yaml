@@ -1,0 +1,27 @@
+id: mail-test
+order: 80
+milestone: S2
+scope: both
+optional: false
+unchecked: true
+title: First test digest and feedback
+why: >-
+  This proves the whole mail loop end to end: a digest arrives in your inbox, you click Useful, and labdigest reads your reply.
+cost: free, about five minutes
+ask: >-
+  I will send you a test email in a moment, to your own address only. Please open it and click the Useful link, or just reply to it with a line
+  that reads `1 +`. Ready?
+detect: ""
+custom: mail-test
+groups:
+  - title: What to do when the email arrives
+    steps:
+      - "Open the test email (it contains fictional sample papers and says so)."
+      - "Click the Useful link. It opens your mail program with a pre-filled reply to the lab account; you only press Send."
+      - "If clicking does nothing (common when mail is read in a web browser), reply to the email by hand with the line `1 +` instead; it works everywhere."
+      - "The first message may land in spam: open it from the spam folder, click Not spam, and add the lab address to your contacts."
+verify:
+  custom: mail-test
+troubleshoot:
+  - "Run `labdigest doctor --only imap` and use its list of likely causes."
+  - "Check the spam folder, and that you replied from the address in your profile."

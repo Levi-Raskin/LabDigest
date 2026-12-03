@@ -1,0 +1,36 @@
+id: judge-model
+order: 20
+milestone: M0
+scope: both
+optional: false
+title: The Inkling-2-Mini model file
+why: This is the AI model that reads each abstract and decides whether it matters to you. It is one large file, downloaded once per machine.
+cost: free; about 17.6 GB for the 4-bit file (roughly 25 GB of free disk), ten minutes to a few hours depending on your connection
+ask: >-
+  The AI model is one large file, about 17.6 GB, so it needs roughly 25 GB of free disk space and may take from ten minutes to a few hours
+  depending on the connection. It is free, and it must be downloaded once on this computer and once on the server. Want to start now?
+detect: judge-model-file
+repo: ggml-org/Inkling-2-Mini-GGUF
+file_pattern: "*.gguf"
+default_file_hint: IQ4_NL or NVFP4
+config_key: judge
+groups:
+  - title: Which file
+    steps:
+      - "The model card at https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF lists these sizes: 27.8 GB for Q8_0 (near-lossless), 17.6 GB for NVFP4 (the original expert weights), 17.6 GB for IQ4_NL (4-bit, calibrated), and 52.2 GB for BF16."
+      - "The wizard lists the repository's real files and reads the exact name off the list; it never guesses a file name. If the file is split into parts, every part is downloaded."
+      - "`labdigest benchmark` later compares speed and answer quality across the quantizations you have, so nobody has to guess which is best."
+  - title: Download (the wizard can do it for you)
+    steps:
+      - "The wizard downloads the file straight into this project's `models/` folder. The repository is public, so no account or login is needed. It shows the exact file name and size and asks before it starts."
+      - "If the download stops, run `labdigest setup --only judge-model` again: it resumes where it stopped and skips finished files."
+      - "If you prefer the official tool: install it with `pip install -U huggingface_hub` (Mac, Linux and Windows) and run `hf download ggml-org/Inkling-2-Mini-GGUF <file name> --local-dir models`."
+      - "If it ever asks for a login, make a free Hugging Face account, create a token with read access at https://huggingface.co/settings/tokens, and run `hf auth login`. The token goes into the hidden prompt, never into chat."
+know:
+  - "On the Linux server, if it cannot reach the Hugging Face site, download on the laptop and copy the file with `rsync -avP --partial models/<file name> user@server:~/labdigest/models/`."
+verify:
+  doctor: judge-model
+troubleshoot:
+  - "The file size must match the repository listing; the wizard checks it."
+  - "`labdigest doctor --only judge-model` starts the server on loopback, loads the file and judges one sample paper. If it fails with an unknown-architecture error, llama.cpp is too old (see the llama-cpp step)."
+  - "If it says the output limit was reached while reasoning, raise `llm.judge.max_output_tokens` in your config."

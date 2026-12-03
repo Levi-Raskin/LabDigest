@@ -1,0 +1,24 @@
+id: server-install
+order: 95
+milestone: S1
+scope: server
+optional: false
+unchecked: true
+title: Installing on the server
+why: The server needs its own Python environment, llama.cpp and model files. Everything stays inside your home folder and needs no admin rights.
+cost: free; the model download is about 17.6 GB
+ask: >-
+  We repeat the installs on the server: the Python environment, llama.cpp, and the model files. All stay inside your home folder and need no
+  admin rights. Want to go through them now?
+groups:
+  - title: On the server
+    steps:
+      - "In `~/labdigest` run `bash scripts/setup.sh`. It checks Python 3.11+, makes the `.venv`, installs the packages there, and creates `.env` (mode 600) from `.env.example`. If the server has no Python 3.11+, the script says so and what to ask for."
+      - "llama.cpp: run `labdigest setup --only llama-cpp` and use the Linux prebuilt download extracted into `~/labdigest/bin/`."
+      - "Model files: run `labdigest setup --only judge-model` (and `--only embed-model`) directly on the server if it can reach Hugging Face; otherwise copy from the laptop with `rsync -avP --partial models/<file name> user@server:~/labdigest/models/`."
+      - "Secrets: run `labdigest setup --only mail-account` and `--only openalex-key` (and `--only ncbi-key` if used) on the server. Use the SECOND app password (`labdigest-server`). Never copy `.env` through chat."
+      - "Always run with the server config: `labdigest --config config.server.yaml ...` (or `export LABDIGEST_CONFIG=config.server.yaml`)."
+verify:
+  manual: "Do `labdigest --config config.server.yaml doctor` and then `labdigest --config config.server.yaml smoke-test` both pass on the server?"
+troubleshoot:
+  - "If the doctor says the gates fail, read the measured numbers: they come from the server's real memory and cores."

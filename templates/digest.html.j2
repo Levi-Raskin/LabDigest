@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{{ subject }}</title></head>
+<body style="margin:0;padding:0;background:#f4f4f2;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1c1c1a;">
+<div style="max-width:720px;margin:0 auto;padding:20px 16px;">
+  <h1 style="font-size:20px;margin:0 0 4px;">{{ subject }}</h1>
+  <div style="font-size:13px;color:#666;margin-bottom:18px;">{{ date }}</div>
+
+{% for title, items in groups %}
+  <h2 style="font-size:16px;margin:22px 0 8px;border-bottom:1px solid #d9d9d4;padding-bottom:4px;">{{ title }}</h2>
+{% for it in items %}
+  <div style="background:#ffffff;border:1px solid #e3e3de;border-radius:6px;padding:12px 14px;margin-bottom:10px;">
+    <div style="font-size:15px;line-height:1.35;">
+      <span style="color:#888;">{{ it.number }}.</span>
+{% if it.link %}
+      <a href="{{ it.link }}" style="color:#0b57d0;text-decoration:none;font-weight:600;">{{ it.title }}</a>
+{% else %}
+      <span style="font-weight:600;">{{ it.title }}</span>
+{% endif %}
+    </div>
+    <div style="font-size:12px;color:#666;margin:3px 0 8px;">{{ it.authors }}{% if it.authors and it.source_line %} &middot; {% endif %}{{ it.source_line }}</div>
+    <div style="font-size:13.5px;line-height:1.45;"><strong>Why this matters to you:</strong> {{ it.why }}</div>
+    <div style="font-size:12px;color:#666;margin-top:8px;">
+      Score {{ it.score }}/10
+{% if links_on %}
+      &nbsp;&middot;&nbsp; <a href="{{ it.mailto_useful }}" style="color:#1a7f37;">Useful</a>
+      &nbsp;&middot;&nbsp; <a href="{{ it.mailto_not_useful }}" style="color:#b3261e;">Not useful</a>
+{% endif %}
+    </div>
+  </div>
+{% endfor %}
+{% endfor %}
+
+{% if near %}
+  <details style="margin-top:22px;">
+    <summary style="cursor:pointer;font-size:15px;font-weight:600;">Near misses ({{ near|length }})</summary>
+    <div style="font-size:12px;color:#666;margin:6px 0;">Papers just below your threshold. &ldquo;Useful&rdquo; means this should have been shown.</div>
+{% for it in near %}
+    <div style="font-size:13.5px;line-height:1.4;margin:6px 0;">
+      <span style="color:#888;">{{ it.number }}.</span>
+{% if it.link %}<a href="{{ it.link }}" style="color:#0b57d0;text-decoration:none;">{{ it.title }}</a>{% else %}{{ it.title }}{% endif %}
+{% if links_on %}
+      &nbsp;<a href="{{ it.mailto_useful }}" style="color:#1a7f37;font-size:12px;">Useful</a>
+      &middot; <a href="{{ it.mailto_not_useful }}" style="color:#b3261e;font-size:12px;">Not useful</a>
+{% endif %}
+    </div>
+{% endfor %}
+  </details>
+{% endif %}
+
+  <div style="font-size:12px;color:#777;margin-top:26px;border-top:1px solid #d9d9d4;padding-top:10px;line-height:1.5;">
+    Screened {{ n_screened }} papers; showing {{ n_shown }}; {{ n_near }} near misses.<br>
+{% if links_on %}
+    Feedback is optional. Click Useful or Not useful: a draft email opens and <em>Send</em> is the second click.
+    Or reply to this email with lines such as <code>3 +</code>, <code>5 -</code> or <code>7 - too methods-heavy</code>.
+    Reply <code>PAUSE</code> on a line of its own to pause these digests and <code>RESUME</code> to restart them.<br>
+    Digest token: {{ digest_token }}<br>
+{% else %}
+    Feedback links are off (no feedback address or FEEDBACK_SECRET is set). Fix: <code>labdigest setup --only mail-account</code>.<br>
+{% endif %}
+    {{ arxiv_ack }}
+  </div>
+</div>
+</body>
+</html>
