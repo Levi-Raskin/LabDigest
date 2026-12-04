@@ -114,6 +114,15 @@ def test_run_is_a_dry_run_by_default_and_sends_nothing(repo, monkeypatch):
         assert secret not in r.output
 
 
+def test_run_max_papers_limits_how_many_papers_are_judged(repo):
+    seed_papers(repo)
+    first = invoke("run", "--no-fetch", "--max-papers", "1")
+    assert first.exit_code == 0 and "Judged: 1 paper(s)" in first.output
+    rest = invoke("run", "--no-fetch")  # the one judged already is kept; only the others are judged now
+    assert "Judged: 1 paper(s)" not in rest.output and "Judged:" in rest.output
+    assert "--max-papers" in invoke("run", "--help").output
+
+
 def test_run_send_uses_smtp_only_to_the_owner(repo, monkeypatch):
     seed_papers(repo)
     sent = []

@@ -359,6 +359,7 @@ def run(
     replay: Annotated[bool, typer.Option("--replay", help="Use only cached web responses (no network).")] = False,
     no_retry: Annotated[bool, typer.Option("--no-retry", help="Do not wait and retry when a resource check fails.")] = False,
     no_fetch: Annotated[bool, typer.Option("--no-fetch", help="Skip fetching; judge and digest what is already stored.")] = False,
+    max_papers: Annotated[Optional[int], typer.Option("--max-papers", min=1, help="Judge at most this many papers per profile (for a trial run). Papers already judged are kept, so a later run carries on.")] = None,
     skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
@@ -371,7 +372,7 @@ def run(
         raise UserError("--send and --dry-run contradict each other; pick one")
     sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     opts = RunOptions(profile=profile, send=send, since=parse_date(since), replay=replay, no_retry=no_retry,
-                      skip_gates=skip_gates, no_fetch=no_fetch)
+                      skip_gates=skip_gates, no_fetch=no_fetch, max_papers=max_papers)
     say("Starting a SEND run: real email goes to each profile's own address." if send else "Starting a dry run: digests are written to data/outbox/, nothing is emailed.")
     rep = run_pipeline(sess.cfg, opts)
     say(format_run(rep))
