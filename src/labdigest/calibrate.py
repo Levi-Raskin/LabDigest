@@ -49,7 +49,7 @@ def _recall(scores: Sequence[int], t: int) -> float:
 
 
 def choose_threshold(own: Sequence[int], stream: Sequence[int], *, stream_days: int, cited: Sequence[int] = (),
-                     target_recall: float = 0.90, min_recall: float = 0.75, max_items_per_week: int = 25,
+                     target_recall: float = 0.90, min_recall: float = 0.75, max_items_per_week: int | None = 25,
                      lo: int = LO, hi: int = HI, stream_scale: float = 1.0) -> ThresholdChoice:
     """The rules of spec section 8, step 2, on plain lists of scores (so they are testable on synthetic data).
 
@@ -57,8 +57,9 @@ def choose_threshold(own: Sequence[int], stream: Sequence[int], *, stream_days: 
     ones), so that judging a sample of a big stream still projects the volume of the whole stream.
 
     1. Start from the highest value in lo..hi where at least `target_recall` of own-work positives score at or above it.
-    2. If the projected weekly volume there exceeds the cap, raise the value one step at a time until it fits,
-       but never to a value where recall on own works falls below `min_recall`.
+    2. If a weekly cap is set (`max_items_per_week` not None) and the projected weekly volume there exceeds it, raise
+       the value one step at a time until it fits, but never to a value where recall on own works falls below
+       `min_recall`. With no cap (None) this step is skipped: the volume is only reported.
     3. If no value satisfies both, keep the target-recall value and warn that the profile is broad.
     """
     days = max(stream_days, 1)
@@ -81,6 +82,9 @@ def choose_threshold(own: Sequence[int], stream: Sequence[int], *, stream_days: 
             "interests.md may be missing something you work on: read the lowest-scoring works below.")
     out.target_value = target
     chosen = target
+    if max_items_per_week is None:
+        out.threshold = chosen
+        return out
     while out.weekly[chosen] > max_items_per_week and chosen + 1 <= hi and out.recall_own[chosen + 1] >= min_recall:
         chosen += 1
     if out.weekly[chosen] > max_items_per_week:
@@ -333,7 +337,7 @@ def format_report(res: CalibrationResult) -> str:
                  + (f"; this profile now uses min_sim {res.prefilter['min_sim']}, top_n {res.prefilter['top_n']}" if res.prefilter else "") + ".")
     else:
         L.append("Prefilter is off, so every paper goes to the judge.")
-    L += ["", "Threshold | recall on own works | recall on cited works | papers per week",
+    L += ["", "Threshold | recall on own works | recall on cited works | papers per week (informational)",
           "----------+---------------------+-----------------------+----------------"]
     for t in sorted(c.weekly):
         mark = " <- chosen" if t == res.threshold else ""

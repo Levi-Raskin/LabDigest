@@ -319,6 +319,20 @@ class Store:
                 out[r["paper_id"]] = r
         return out
 
+    def latest_scores_for(self, profile: str, ids: Sequence[str]) -> dict[str, sqlite3.Row]:
+        """The newest saved score for each paper, whatever version of the profile produced it (failed rows skipped)."""
+        out: dict[str, sqlite3.Row] = {}
+        for i in range(0, len(ids), 500):
+            part = list(ids[i : i + 500])
+            q = ",".join("?" * len(part))
+            for r in self.conn.execute(
+                f"SELECT s.* FROM scores s JOIN (SELECT paper_id, MAX(id) AS mid FROM scores "
+                f"WHERE profile=? AND score IS NOT NULL AND paper_id IN ({q}) GROUP BY paper_id) m ON s.id=m.mid",
+                (profile, *part),
+            ):
+                out[r["paper_id"]] = r
+        return out
+
     # ------------------------------------------------------------------ digests
     def create_digest(self, profile: str, n_screened: int, status: str = "rendered") -> int:
         with self.conn:

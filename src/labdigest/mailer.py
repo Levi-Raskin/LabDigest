@@ -9,14 +9,13 @@ import email
 import email.policy
 import logging
 import smtplib
-import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
 from pathlib import Path
 
 from labdigest.config import Config
 from labdigest.digest import RenderedDigest
-from labdigest.util import env_get, scrub
+from labdigest.util import env_get, scrub, tls_context
 
 log = logging.getLogger("labdigest.mailer")
 
@@ -58,7 +57,7 @@ def smtp_connect(cfg: Config) -> smtplib.SMTP:
     if not user or not pw:
         raise MailError("SMTP login is not set up. Fix: labdigest setup --only mail-account")
     s = cfg.email.smtp
-    ctx = ssl.create_default_context()
+    ctx = tls_context()
     try:
         if s.security == "ssl":
             conn: smtplib.SMTP = smtplib.SMTP_SSL(s.host, s.port, context=ctx, timeout=60)

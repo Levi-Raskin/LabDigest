@@ -48,7 +48,9 @@ retry: {enabled: true, interval_minutes: 30, give_up_at: "06:00"}
 schedule: {time: "03:00"}          # informational: used in failure notices and the deploy/ examples
 run: {time_budget_until: "06:30", max_papers: 5000}
 fetch: {initial_days: 3}
-calibration: {target_recall: 0.90, min_recall: 0.75, max_items_per_week: 25, stream_days: 14, negatives_per_positive: 3}
+# No weekly cap (null): the daily email limit, max_per_digest in each profile, bounds volume. Set a number here
+# to make `calibrate` raise the threshold until the projected papers per week fit under it.
+calibration: {target_recall: 0.90, min_recall: 0.75, max_items_per_week: null, stream_days: 14, negatives_per_positive: 3}
 
 email:
   smtp: {host: smtp.gmail.com, port: 587, security: starttls}

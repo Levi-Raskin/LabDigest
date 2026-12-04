@@ -56,6 +56,53 @@ def test_preview_with_no_cached_papers_explains_what_to_do(cfg, store, profile):
     assert pv.path == "" and "labdigest fetch" in pv.note
 
 
+def _seed_scores(cfg, store, profile, papers):
+    for p in today_papers(papers):
+        store.upsert_paper(p)
+    with Models(cfg).judge() as srv:
+        return tools.preview(cfg, store, profile, Judge(srv, profile), days=3)
+
+
+def test_stored_preview_writes_the_file_without_the_model_even_after_the_profile_changed(cfg, store, profile, papers):
+    first = _seed_scores(cfg, store, profile, papers)
+    assert first.n_shown >= 1
+    (profile.path / "interests.md").write_text((profile.path / "interests.md").read_text() + "\n- another flag\n")
+    from labdigest.profiles import load_profile
+    edited = load_profile(profile.path, cfg)
+    assert edited.profile_hash("fake-model") != profile.profile_hash("fake-model")  # cached scores no longer match
+    pv = tools.preview(cfg, store, edited, None, days=3, stored=True)  # judge=None: the model cannot be used
+    assert pv.stored and pv.judged_now == 0 and pv.n_shown >= 1
+    assert pv.path.endswith("-output-test.html") and Path(pv.path).exists()
+    assert store.last_digest(profile.name)["status"] == "preview"
+    assert store.last_sent_digest_at(profile.name) is None
+
+
+def test_stored_preview_lowers_the_threshold_just_enough_to_render_and_says_so(cfg, store, profile, papers):
+    first = _seed_scores(cfg, store, profile, papers)
+    profile.profile.threshold = 10  # nothing can reach this
+    assert tools.preview(cfg, store, profile, None, days=3, stored=True, threshold=10).path == ""  # explicit wins, no auto-lowering
+    pv = tools.preview(cfg, store, profile, None, days=3, stored=True)
+    assert pv.n_shown >= 1 and pv.threshold_used is not None and pv.threshold_used < 10
+    assert profile.threshold_for() == 10 and profile.threshold_override is None  # nothing was changed
+    del first
+
+
+def test_preview_threshold_override_is_for_that_run_only(cfg, store, profile, papers):
+    _seed_scores(cfg, store, profile, papers)
+    high = tools.preview(cfg, store, profile, None, days=3, stored=True, threshold=10)
+    low = tools.preview(cfg, store, profile, None, days=3, stored=True, threshold=0)
+    assert high.path == "" and "threshold 10" in high.note
+    assert low.n_shown >= 1 and low.threshold_used == 0
+    assert profile.threshold_override is None
+
+
+def test_stored_preview_without_saved_scores_says_what_to_run(cfg, store, profile, papers):
+    for p in today_papers(papers):
+        store.upsert_paper(p)
+    pv = tools.preview(cfg, store, profile, None, days=3, stored=True)
+    assert pv.path == "" and "labdigest preview --profile me" in pv.note
+
+
 def test_rescore_only_judges_what_is_not_scored_under_the_current_profile(cfg, store, profile, papers):
     for p in today_papers(papers):
         store.upsert_paper(p)

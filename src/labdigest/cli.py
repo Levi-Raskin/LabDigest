@@ -689,6 +689,8 @@ def preview(
     profile: ProfileOpt = None,
     days: Annotated[int, typer.Option("--days")] = 7,
     max_papers: Annotated[int, typer.Option("--max-papers", min=1, help="Judge at most this many of the newest cached papers. Papers already judged are free, so a later run with a larger number only judges the extra ones.")] = 200,
+    stored: Annotated[bool, typer.Option("--stored", help="Build the digest from scores already saved (no model, takes seconds). For testing the output file only: if nothing reaches your threshold it lowers it just enough to show the best paper.")] = False,
+    threshold: Annotated[Optional[int], typer.Option("--threshold", min=0, max=10, help="Use this score threshold for this preview only. Nothing is saved.")] = None,
     skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
@@ -700,10 +702,22 @@ def preview(
 
     sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
-    with sess.store() as store, Models(sess.cfg).judge() as srv:
-        pv = make_preview(sess.cfg, store, lp, Judge(srv, lp), days=days, max_papers=max_papers)
-    say(f"Preview: {pv.n_shown} shown, {pv.n_near} near miss(es) from {pv.n_papers} papers ({pv.judged_now} judged now, {pv.failed} failed)."
-        + (f"\n  Open: {pv.path}" if pv.path else f"\n  {pv.note}"))
+    with sess.store() as store:
+        if stored:
+            pv = make_preview(sess.cfg, store, lp, None, days=days, max_papers=max_papers, stored=True, threshold=threshold)
+        else:
+            with Models(sess.cfg).judge() as srv:
+                pv = make_preview(sess.cfg, store, lp, Judge(srv, lp), days=days, max_papers=max_papers, threshold=threshold)
+    if pv.stored:
+        say(f"Output test: {pv.n_shown} shown, {pv.n_near} near miss(es), built from scores already saved ({pv.n_papers} papers in the window; the model was not used)."
+            + (f"\n  Open: {pv.path}" if pv.path else f"\n  {pv.note}"))
+    else:
+        say(f"Preview: {pv.n_shown} shown, {pv.n_near} near miss(es) from {pv.n_papers} papers ({pv.judged_now} judged now, {pv.failed} failed)."
+            + (f"\n  Open: {pv.path}" if pv.path else f"\n  {pv.note}"))
+    if pv.threshold_used is not None:
+        say(f"Threshold for this preview was {pv.threshold_used} (your profile's real threshold is {lp.threshold_for()}; nothing was changed).")
+    if pv.stored and pv.path:
+        say("These scores may predate your latest interests.md, so this file tests the output only; it is not a real digest.")
     say("Nothing was emailed.")
 
 

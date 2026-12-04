@@ -78,6 +78,12 @@ def deliver_alert(subject: str, body: str, *, env: dict, data_dir: Path, send: b
         msg["Subject"], msg["From"], msg["To"], msg["Date"] = subject, user, admin, formatdate(localtime=True)
         msg.set_content(body)
         ctx = ssl.create_default_context()
+        try:  # same extra roots as labdigest.util.tls_context (this module stays standalone)
+            import certifi
+
+            ctx.load_verify_locations(cafile=certifi.where())
+        except Exception:
+            pass
         if security == "ssl":
             with smtplib.SMTP_SSL(host, port, context=ctx, timeout=60) as s:
                 s.login(user, pw)

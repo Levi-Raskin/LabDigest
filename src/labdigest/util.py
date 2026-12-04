@@ -6,6 +6,7 @@ import datetime as dt
 import logging
 import os
 import re
+import ssl
 import sys
 import tempfile
 import unicodedata
@@ -37,6 +38,23 @@ KNOWN_ENV_KEYS = SECRET_KEYS + (
 
 
 # --------------------------------------------------------------------------- paths
+def tls_context() -> ssl.SSLContext:
+    """A verifying TLS context for mail servers: the system's trusted roots plus certifi's bundle.
+
+    Python from python.org on a Mac ships without root certificates until its 'Install Certificates.command' is run,
+    so the system store alone can fail with 'unable to get local issuer certificate'. The web client already uses
+    certifi; this gives SMTP and IMAP the same roots. Verification is never turned off.
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+
+        ctx.load_verify_locations(cafile=certifi.where())
+    except Exception:  # certifi missing or unreadable: keep whatever the system provides
+        pass
+    return ctx
+
+
 def find_repo_root(start: Path | None = None) -> Path:
     """The repository root (the folder holding pyproject.toml and src/labdigest)."""
     override = os.environ.get("LABDIGEST_HOME")

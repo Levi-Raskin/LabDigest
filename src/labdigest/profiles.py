@@ -75,6 +75,7 @@ class LoadedProfile:
     interests: str = ""
     current_research: str = ""
     calibration: dict = field(default_factory=dict)
+    threshold_override: int | None = None  # set only in memory (e.g. `preview --threshold`); never saved
 
     @property
     def name(self) -> str:
@@ -95,7 +96,9 @@ class LoadedProfile:
         return hashlib.sha256(blob).hexdigest()[:16]
 
     def threshold_for(self, lit_id: str | None = None) -> int:
-        """Per-literature override, else the profile's number, else the calibrated value, else 7."""
+        """In-memory override, else per-literature override, else the profile's number, else the calibrated value, else 7."""
+        if self.threshold_override is not None:
+            return self.threshold_override
         if lit_id:
             for l in self.profile.literatures:
                 if l.id == lit_id and l.threshold is not None:

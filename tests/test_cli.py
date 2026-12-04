@@ -265,3 +265,19 @@ def test_friendly_errors_name_the_fix_and_hide_secrets():
         Config.model_validate({"mode": "nope"})
     msg = friendly_error(e.value)
     assert "mode" in msg and "nope" not in msg  # the offending value is never echoed
+
+
+def test_preview_stored_writes_an_output_test_file_without_the_model(repo):
+    seed_papers(repo)
+    first = invoke("preview", "--profile", "demo", "--days", "3", "--threshold", "1")  # judges and saves scores
+    assert "Preview:" in first.output and "Nothing was emailed." in first.output
+    # the model is not needed from here on: make a server start impossible
+    cfgp = repo / "config.local.yaml"
+    c = yaml.safe_load(cfgp.read_text())
+    c["llm"]["server_cmd"] = [sys.executable, "-c", "raise SystemExit('the model must not start')"]
+    cfgp.write_text(yaml.safe_dump(c))
+    r = invoke("preview", "--profile", "demo", "--days", "3", "--stored")
+    assert "Output test:" in r.output and "the model was not used" in r.output and "Nothing was emailed." in r.output
+    assert "-output-test.html" in r.output and "not a real digest" in r.output
+    help_text = invoke("preview", "--help").output
+    assert "--stored" in help_text and "--threshold" in help_text

@@ -142,3 +142,31 @@ def test_benchmark_times_each_strategy_and_projects_runtime(cfg, store, papers):
 def test_benchmark_without_fetched_papers_says_it_used_fictional_samples(cfg, store):
     rep = run_benchmark(cfg, store, None, n_papers=3, strategies=("prompt",), embed=False)
     assert "FICTIONAL" in format_benchmark(rep)
+
+
+def test_tls_context_verifies_and_adds_certifi_roots_when_the_system_store_is_empty(monkeypatch):
+    import ssl
+
+    from labdigest import util
+
+    def empty_store():  # what python.org Python on a Mac gives before 'Install Certificates.command' is run
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        c.check_hostname, c.verify_mode = True, ssl.CERT_REQUIRED
+        return c
+
+    monkeypatch.setattr(util.ssl, "create_default_context", empty_store)
+    ctx = util.tls_context()
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname  # verification is never turned off
+    assert ctx.cert_store_stats()["x509_ca"] > 50  # certifi's roots were loaded
+
+
+def test_doctor_names_the_certificate_problem_instead_of_blaming_the_password(cfg, monkeypatch):
+    from labdigest import mailer
+
+    def fail(_cfg):
+        raise mailer.MailError("SMTP failed: SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer certificate")
+
+    monkeypatch.setattr(mailer, "smtp_connect", fail)
+    r = dr.check_smtp(cfg)
+    assert not r.ok and "Install Certificates.command" in r.causes[0] and "certifi" in r.causes[0]
+    assert not any("typed with a mistake" in c for c in r.causes)  # a certificate failure says nothing about the password

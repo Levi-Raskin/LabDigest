@@ -179,9 +179,7 @@ def judge_papers(store: Store, lp: LoadedProfile, judge: Judge, papers: list[Pap
     return st
 
 
-def candidates_from_scores(store: Store, lp: LoadedProfile, phash: str, papers: list[Paper]) -> tuple[list[Candidate], int]:
-    """Scored papers become candidates; returns (candidates, number screened including failures)."""
-    rows = store.scores_for(lp.name, phash, [p.id for p in papers])
+def _candidates_from_rows(rows: dict, papers: list[Paper]) -> list[Candidate]:
     by_id = {p.id: p for p in papers}
     cands: list[Candidate] = []
     for pid, r in rows.items():
@@ -193,7 +191,22 @@ def candidates_from_scores(store: Store, lp: LoadedProfile, phash: str, papers: 
             relevant=bool(r["relevant"]), evidence_ok=bool(r["evidence_ok"]),
             flags=[f for f in (r["flags"] or "").split(",") if f],
         ))
-    return cands, len(rows)
+    return cands
+
+
+def candidates_from_scores(store: Store, lp: LoadedProfile, phash: str, papers: list[Paper]) -> tuple[list[Candidate], int]:
+    """Scored papers become candidates; returns (candidates, number screened including failures)."""
+    rows = store.scores_for(lp.name, phash, [p.id for p in papers])
+    return _candidates_from_rows(rows, papers), len(rows)
+
+
+def candidates_from_latest_scores(store: Store, lp: LoadedProfile, papers: list[Paper]) -> tuple[list[Candidate], int]:
+    """Like candidates_from_scores, but takes each paper's newest saved score whatever profile version made it.
+
+    For testing the output file only: it never starts the model, and the scores may predate the current interests.md.
+    """
+    rows = store.latest_scores_for(lp.name, [p.id for p in papers])
+    return _candidates_from_rows(rows, papers), len(rows)
 
 
 def make_digest(cfg: Config, store: Store, lp: LoadedProfile, phash: str, *, send: bool) -> DigestReport:

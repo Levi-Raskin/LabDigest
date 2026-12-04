@@ -8,7 +8,7 @@ import datetime as dt
 import difflib
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from labdigest.config import Config
@@ -19,7 +19,7 @@ from labdigest.judge import Judge
 from labdigest.mailer import deliver
 from labdigest.models import Paper
 from labdigest.profiles import LoadedProfile, parse_interests
-from labdigest.runner import candidates_from_scores, judge_papers
+from labdigest.runner import candidates_from_latest_scores, candidates_from_scores, judge_papers
 from labdigest.selection import select
 from labdigest.sources import openalex as oa
 from labdigest.sources.pubmed import count_journal
@@ -45,30 +45,65 @@ class PreviewResult:
     judged_now: int
     failed: int
     note: str = ""
+    threshold_used: int | None = None  # set when it differs from the profile's own threshold (override or auto-lowered)
+    stored: bool = False  # built from saved scores without starting the model
 
 
-def preview(cfg: Config, store: Store, lp: LoadedProfile, judge: Judge, *, days: int = 7, max_papers: int = 200) -> PreviewResult:
-    """The digest this profile WOULD have received over the last `days` days, from cached papers. Never sends."""
-    model = cfg.llm.judge.model or "model"
-    phash = lp.profile_hash(model)
+def _lowest_useful_threshold(lp: LoadedProfile, cands: list) -> int | None:
+    """The highest threshold at which at least one paper would be shown, or None if no paper is relevant at all."""
+    best = [c.score for c in cands if c.relevant and c.evidence_ok and not c.suspect and c.literature_id != "none"]
+    return max(best) if best else None
+
+
+def preview(cfg: Config, store: Store, lp: LoadedProfile, judge: Judge | None, *, days: int = 7, max_papers: int = 200,
+            stored: bool = False, threshold: int | None = None) -> PreviewResult:
+    """The digest this profile WOULD have received over the last `days` days, from cached papers. Never sends.
+
+    `threshold` applies to this preview only; nothing is saved. `stored=True` builds the digest from the scores already
+    saved (newest per paper, any profile version) without starting the model, to test the output file; if nothing
+    reaches the threshold it lowers it just enough to show the best paper, and says so.
+    """
     papers = recent_papers(store, days, max_papers)
     if not papers:
         return PreviewResult("", 0, 0, 0, 0, 0, "no cached papers in that window: run `labdigest fetch --since YYYY-MM-DD` first")
-    done = store.scored_ids(lp.name, phash)
-    todo = [p for p in papers if p.id not in done]
-    st = judge_papers(store, lp, judge, todo, phash=phash, model=model, deadline=None, now=cfg.now_local)
-    cands, n_screened = candidates_from_scores(store, lp, phash, papers)
+    own_threshold = lp.threshold_for()
+    if threshold is not None:
+        lp = replace(lp, threshold_override=threshold)
+    judged = failed = 0
+    if stored:
+        cands, n_screened = candidates_from_latest_scores(store, lp, papers)
+        if not cands:
+            return PreviewResult("", len(papers), 0, 0, 0, 0, stored=True,
+                                 note="no saved scores for these papers yet: run `labdigest preview --profile "
+                                      f"{lp.name}` once (it judges papers and saves the scores), then try this again")
+    else:
+        if judge is None:
+            raise ValueError("preview needs the judge unless stored=True")
+        model = cfg.llm.judge.model or "model"
+        phash = lp.profile_hash(model)
+        done = store.scored_ids(lp.name, phash)
+        todo = [p for p in papers if p.id not in done]
+        st = judge_papers(store, lp, judge, todo, phash=phash, model=model, deadline=None, now=cfg.now_local)
+        judged, failed = st.attempted, st.failed
+        cands, n_screened = candidates_from_scores(store, lp, phash, papers)
     sel = select(lp, cands)
+    if sel.empty and stored and threshold is None:
+        best = _lowest_useful_threshold(lp, cands)
+        if best is not None:
+            lp = replace(lp, threshold_override=best)
+            sel = select(lp, cands)
     if sel.empty:
-        return PreviewResult("", len(papers), 0, 0, st.attempted, st.failed,
-                             f"nothing would have been shown over the last {days} days at threshold {lp.threshold_for()}")
+        return PreviewResult("", len(papers), 0, 0, judged, failed, stored=stored,
+                             note=f"nothing would have been shown over the last {days} days at threshold {lp.threshold_for()}")
     digest_id = store.create_digest(lp.name, n_screened, status="preview")  # 'preview' rows never suppress real digests
     rd = render_digest(cfg, lp, sel, digest_id, n_screened)
     store.add_digest_items(digest_id, [(i.number, i.candidate.paper.id, i.kind, i.token, i.score) for i in rd.items])
-    d = deliver(cfg, rd, f"{lp.name}-preview", lp.profile.email, send=False)  # always a dry run
+    d = deliver(cfg, rd, f"{lp.name}-{'output-test' if stored else 'preview'}", lp.profile.email, send=False)  # always a dry run
     store.finish_digest(digest_id, status="preview", n_shown=len(rd.shown), n_near=len(rd.near), path=d.html_path,
                         message_id=rd.message_id)
-    return PreviewResult(d.html_path, len(papers), len(rd.shown), len(rd.near), st.attempted, st.failed)
+    used = lp.threshold_for()
+    return PreviewResult(d.html_path, len(papers), len(rd.shown), len(rd.near), judged, failed, stored=stored,
+                         threshold_used=used if used != own_threshold else None)
 
 
 def rescore(cfg: Config, store: Store, lp: LoadedProfile, judge: Judge, *, days: int):

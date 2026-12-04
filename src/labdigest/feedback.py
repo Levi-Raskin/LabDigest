@@ -26,7 +26,7 @@ from labdigest.config import Config
 from labdigest.models import Paper
 from labdigest.profiles import LoadedProfile
 from labdigest.store import Store
-from labdigest.util import clean_text, env_get, scrub
+from labdigest.util import clean_text, env_get, scrub, tls_context
 
 log = logging.getLogger("labdigest.feedback")
 
@@ -289,7 +289,7 @@ def poll_imap(cfg: Config, store: Store, profiles: list[LoadedProfile]) -> PollR
     conn: imaplib.IMAP4_SSL | None = None
     try:
         conn = imaplib.IMAP4_SSL(cfg.feedback.imap_host, cfg.feedback.imap_port,
-                                 ssl_context=ssl.create_default_context(), timeout=60)
+                                 ssl_context=tls_context(), timeout=60)
         conn.login(user, pw)
         folder = cfg.feedback.processed_folder
         conn.create(folder)  # fine if it already exists

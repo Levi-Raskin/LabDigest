@@ -36,6 +36,17 @@ def test_caps_overflow_goes_to_near_misses(profile):
     assert len(sel.shown) == 2 and len(sel.near_misses) >= 1
 
 
+def test_daily_limits_five_hits_and_ten_near_misses(profile):
+    profile.profile.max_per_digest, profile.profile.near_miss.count = 5, 10
+    profile.profile.threshold = 7
+    hits = [cand(mk(i), 9 - i % 3) for i in range(1, 9)]  # eight papers at 7 or above
+    close = [cand(mk(100 + i), 5 + i % 2) for i in range(12)]  # twelve at 5 or 6
+    sel = select(profile, hits + close)
+    assert len(sel.shown) == 5 and len(sel.near_misses) == 10
+    assert min(c.score for c in sel.shown) >= max(c.score for c in hits if c not in sel.shown)  # the best five are shown
+    assert sum(1 for c in sel.near_misses if c.score >= 7) == 3  # hits over the limit are first in line for near misses
+
+
 def test_per_literature_threshold_override(profile):
     profile.profile.literatures[0].threshold = 9
     sel = select(profile, [cand(mk(1), 8), cand(mk(2), 9)])

@@ -28,6 +28,20 @@ def test_volume_cap_raises_the_threshold_one_step_while_recall_holds():
     assert any("broad" in w for w in c.warnings)  # no value satisfies both: keep target value and warn
 
 
+def test_no_weekly_cap_keeps_the_recall_target_whatever_the_volume():
+    own, stream = [9] * 12 + [8] * 8, [9] * 10 + [8] * 50  # 30 a week at 8: over a cap of 20, so a cap would raise it
+    capped = choose_threshold(own, stream, stream_days=14, max_items_per_week=20, min_recall=0.5)
+    free = choose_threshold(own, stream, stream_days=14, max_items_per_week=None, min_recall=0.5)
+    assert capped.threshold == 9 and free.threshold == free.target_value == 8
+    assert free.weekly[8] == pytest.approx(30) and not free.warnings  # volume is still reported, never a reason to raise it
+
+
+def test_config_accepts_a_null_weekly_cap_and_defaults_to_none():
+    from labdigest.config import CalibrationCfg
+    assert CalibrationCfg().max_items_per_week is None
+    assert CalibrationCfg(max_items_per_week=25).max_items_per_week == 25
+
+
 def test_volume_cap_raises_threshold_when_recall_allows_it():
     stream = [9] * 10 + [8] * 40  # at 8: 50 / 2 = 25.. make it exceed: 14 days -> 25/week; use 12 days
     own = [9] * 19 + [8]  # recall 0.95 at 9

@@ -115,7 +115,7 @@ class FetchCfg(_Strict):
 class CalibrationCfg(_Strict):
     target_recall: float = 0.90
     min_recall: float = 0.75
-    max_items_per_week: int = 25
+    max_items_per_week: int | None = None  # None = no weekly volume cap (the daily email limit, max_per_digest, bounds volume)
     stream_days: int = 14
     negatives_per_positive: int = 3
 

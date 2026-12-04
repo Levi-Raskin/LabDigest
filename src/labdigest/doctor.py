@@ -19,7 +19,7 @@ from labdigest import ramguard
 from labdigest.config import Config
 from labdigest.http import make_http
 from labdigest.preflight import check_gates, measure_idle_cores, measure_ram_available
-from labdigest.util import env_file_mode_ok, env_get, gib, scrub
+from labdigest.util import env_file_mode_ok, env_get, gib, scrub, tls_context
 
 ITEMS = ["python", "llama", "judge-model", "embed-model", "smtp", "imap", "feedback", "openalex", "pubmed", "gates", "disk", "timezone"]
 
@@ -156,6 +156,15 @@ LOGIN_CAUSES = ["the address was typed with a mistake", "the app password was pa
                 "2-Step Verification was turned off, or the app password was revoked (changing the Google password revokes them)"]
 
 
+CERT_CAUSES = ["this computer cannot verify Google's certificate (the password was not the problem): with Python from python.org on a Mac, "
+               "run `Install Certificates.command` from /Applications/Python 3.x/ once, or run `.venv/bin/pip install --upgrade certifi`",
+               "a network, VPN or antivirus program that inspects secure traffic: try another network"]
+
+
+def _is_cert_error(text: str) -> bool:
+    return "CERTIFICATE_VERIFY_FAILED" in text or "SSLCertVerificationError" in text
+
+
 def check_smtp(cfg: Config, send_test: bool = False) -> DoctorResult:
     from labdigest.mailer import MailError, smtp_connect
 
@@ -165,6 +174,8 @@ def check_smtp(cfg: Config, send_test: bool = False) -> DoctorResult:
     try:
         conn = smtp_connect(cfg)
     except MailError as e:
+        if _is_cert_error(str(e)):
+            return F("smtp", str(e), CERT_CAUSES)
         return F("smtp", str(e), LOGIN_CAUSES + ["the network blocks outgoing port 587"], "mail-account")
     try:
         if not send_test:
@@ -188,7 +199,7 @@ def check_smtp(cfg: Config, send_test: bool = False) -> DoctorResult:
 
 def _imap_login(cfg: Config) -> imaplib.IMAP4_SSL:
     user, pw = _login_values(cfg, "IMAP")
-    conn = imaplib.IMAP4_SSL(cfg.feedback.imap_host, cfg.feedback.imap_port, ssl_context=ssl.create_default_context(), timeout=60)
+    conn = imaplib.IMAP4_SSL(cfg.feedback.imap_host, cfg.feedback.imap_port, ssl_context=tls_context(), timeout=60)
     conn.login(user, pw)
     return conn
 
@@ -204,6 +215,8 @@ def check_imap(cfg: Config) -> DoctorResult:
         n = int(data[0]) if typ == "OK" and data and data[0] else 0
         return P("imap", f"logged in to {cfg.feedback.imap_host}:{cfg.feedback.imap_port}; the inbox holds {n} message(s).")
     except (imaplib.IMAP4.error, OSError, ssl.SSLError) as e:
+        if _is_cert_error(f"{type(e).__name__}: {e}"):
+            return F("imap", f"IMAP login failed: {type(e).__name__}: {e}"[:300], CERT_CAUSES)
         return F("imap", f"IMAP login failed: {type(e).__name__}: {e}"[:300], LOGIN_CAUSES + ["a Google Workspace administrator has not enabled IMAP (personal Gmail needs nothing)"], "mail-account")
     finally:
         if conn is not None:
