@@ -117,12 +117,13 @@ def test_missing_config_file_is_a_plain_error(tmp_path):
         load_config("nope.yaml", root=minimal_root(tmp_path), env={})
 
 
-@pytest.mark.parametrize("name,mode,guard", [("config.local.yaml", "local", False), ("config.server.yaml", "server", True)])
-def test_shipped_configs_load_and_guard_only_on_the_server(name, mode, guard):
+@pytest.mark.parametrize("name,mode,guard,source", [("config.local.yaml", "local", False, "file"), ("config.server.yaml", "server", True, "imap"),
+                                                      ("config.desktop.yaml", "server", False, "imap")])
+def test_shipped_configs_load_and_guard_only_on_the_server(name, mode, guard, source):
     cfg = load_config(name, root=ROOT, env={"OWNER_EMAIL": "o@example.org", "SMTP_USER": "l@example.org"})
     assert cfg.mode == mode and cfg.guards_enforced is guard
     assert cfg.llm.host == "127.0.0.1" and cfg.llm.judge.model == "Inkling-2-Mini"
-    assert cfg.retry_active is guard and cfg.feedback.source == ("imap" if guard else "file")
+    assert cfg.retry_active is guard and cfg.feedback.source == source
     assert cfg.problems() == [] or all("model" in p.lower() or "gguf" in p.lower() or "file" in p.lower() for p in cfg.problems())
 
 

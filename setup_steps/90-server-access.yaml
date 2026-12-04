@@ -19,6 +19,8 @@ groups:
       - "Open Terminal (Mac or Linux) or PowerShell (Windows) and run `ssh username@server-address`. A first-time question about trusting the server is normal: type `yes`."
       - "From the laptop, copy the project without the heavy and secret parts: `rsync -av --exclude /data --exclude '/models*' --exclude /.env --exclude /.venv --exclude /bin --exclude /.git --exclude __pycache__ ./ username@server-address:~/labdigest/`. (Each --exclude skips something: `/data` is your database, `/models*` the big model files, `/.env` your secrets, `/.venv` the laptop's Python environment, `/bin` the laptop's llama.cpp, `/.git` the history. The leading slash means only the top-level folder of that name: a plain `--exclude data` would also skip the program's own `src/labdigest/data` and break it.) If `rsync` is missing, use `scp -r` for the folders you need, leaving out the same ones."
       - "On the server run `nproc` and `free -g` and read the results, so you can see whether the 5-core and 50 GB gates are realistic."
+know:
+  - "If this Mac or PC is itself the machine that runs the nightly job (a desktop that does nothing else), there is nothing to copy: type `s` to skip this step, and use `config.desktop.yaml`."
 verify:
   manual: "Does `ssh` log in, and does `ls ~/labdigest` show the project?"
 troubleshoot:

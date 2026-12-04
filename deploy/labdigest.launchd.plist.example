@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- labdigest never installs or starts this itself. You install it: `labdigest install-timer` with the apply flag (it asks first) or by copying it.
+     This is a launchd AGENT: it runs as you, while you are logged in, at the Mac's local time below.
+     The script it runs, scripts/run_scheduled.sh, uses the send flag. That flag is what makes the nightly run
+     email real digests (only to the addresses in .env). Output goes to data/logs/launchd.log.
+     (XML comments cannot contain two hyphens in a row, so no command-line flags are written out here.) -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>@LABEL@</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@REPO@/scripts/run_scheduled.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@REPO@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LABDIGEST_CONFIG</key>
+    <string>@CONFIG@</string>
+    <key>PATH</key>
+    <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <!-- If the Mac is asleep at this time, launchd runs the job when it wakes. If it is switched off, that night is skipped. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>@HOUR@</integer>
+    <key>Minute</key>
+    <integer>@MINUTE@</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>StandardOutPath</key>
+  <string>@REPO@/data/logs/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>@REPO@/data/logs/launchd.log</string>
+</dict>
+</plist>

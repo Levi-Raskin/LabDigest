@@ -16,7 +16,7 @@ groups:
       - "Mac or Linux with Homebrew: open Terminal and run `brew install llama.cpp`. If `brew` is not found, use the prebuilt download below."
       - "Windows: open PowerShell and run `winget install llama.cpp`."
       - "Prebuilt download (also the way to install on the Linux server without admin rights): open https://github.com/ggml-org/llama.cpp/releases and pick the newest release."
-      - "Download the file for your system: `llama-b<number>-bin-macos-arm64.tar.gz` for an Apple-silicon Mac, `llama-b<number>-bin-ubuntu-x64.tar.gz` for Linux (the `vulkan` variant only if the machine has a supported GPU), or `llama-b<number>-bin-win-cpu-x64.zip` for Windows."
+      - "Download the file for your system: `llama-b<number>-bin-macos-arm64.tar.gz` for an Apple-silicon Mac, `llama-b<number>-bin-macos-x64.tar.gz` for an Intel Mac (it runs on the CPU only), `llama-b<number>-bin-ubuntu-x64.tar.gz` for Linux (the `vulkan` variant only if the machine has a supported GPU), or `llama-b<number>-bin-win-cpu-x64.zip` for Windows."
       - "Extract it into this project's `bin/` folder and check where the program files landed (you should see a file called `llama-server`, or a program called `llama` that has a `serve` command). If the release page shows no file for your system, describe what the page lists."
       - "Last resort, build from source: `git clone https://github.com/ggml-org/llama.cpp.git`, then `cd llama.cpp`, `cmake -B build`, `cmake --build build -j`. This needs `git`, `cmake` and a C++ compiler, so ask for help installing those first."
 actions:
@@ -31,4 +31,5 @@ verify:
   doctor: llama
 troubleshoot:
   - "If a package-manager install runs but the model later fails with an unknown-architecture error, the package is too old: switch to the prebuilt download or a source build."
+  - "On an Intel Mac, `brew install llama.cpp` may have no ready-made package and start compiling for a long time. Press Ctrl-C and use the prebuilt `macos-x64` download instead."
   - "If the program is installed but labdigest cannot find it, set `llm.server_cmd` in your config file, for example `[/opt/homebrew/bin/llama-server]` or `[bin/llama, serve]`."

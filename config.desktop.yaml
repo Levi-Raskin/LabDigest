@@ -1,0 +1,75 @@
+# DESKTOP configuration: a Mac (or other desktop or workstation) that does nothing else and runs
+# the nightly job by itself. There is NO resource guard and NO RAM watchdog here: the machine is
+# yours alone, so nothing is measured, waited for or killed.
+# Feedback is read from the lab mailbox over IMAP, like the server configuration.
+#
+# Use it by adding one line to .env:   LABDIGEST_CONFIG=config.desktop.yaml
+# (or pass --config config.desktop.yaml). No email addresses and no secrets live in this file:
+# they come from .env. Nothing here installs or starts a scheduler: see deploy/ and README.md
+# ("Running nightly on a Mac").
+
+# `server` is only a label here. It switches on the weekly heartbeat email and the wording of
+# failure notices for a scheduled run. The guard stays off because resources.enforce is false.
+mode: server
+timezone: America/Los_Angeles      # the Mac's own timezone; launchd fires at this local time
+
+paths: {data_dir: data, profiles_dir: profiles, models_dir: models}
+
+llm:
+  backend: managed                 # labdigest starts and stops llama.cpp itself on 127.0.0.1
+  endpoint: ""                     # external backend only
+  server_cmd: auto                 # bin/llama-server, bin/llama, or PATH; or set an explicit command
+  host: 127.0.0.1
+  port: 0
+  threads: auto                    # if speed looks low, try the number of physical cores (18 on an iMac Pro)
+  start_timeout_seconds: 900
+  extra_server_args: []
+  judge:
+    model: Inkling-2-Mini
+    gguf: models/Inkling-2-Mini-IQ4_NL.gguf    # `labdigest setup --only judge-model` downloads it here
+    # The context window is a ceiling, not a target. The judge prompt is the profile, a few feedback
+    # examples and one abstract, so a bigger window does not make scoring faster or better by itself.
+    # This model keeps a separate cache for each of its three passes, so memory grows faster with the
+    # window than for a plain model: read "KV buffer size" in the newest data/logs/llama-judge-*.log after a start,
+    # and do not go above the model's trained context ("n_ctx_train" in the same log).
+    ctx_size: 32768
+    max_output_tokens: 1500
+    reasoning_effort: minimal
+    temperature: 0
+    parallel: 1
+  embed: {model: "", gguf: "", ctx_size: 2048}   # `labdigest setup --only embed-model` fills this in
+
+# No guard: nothing is measured before a run and the RAM watchdog is never armed.
+resources:
+  enforce: false
+  max_used_ram_gb: 0
+# Retries exist only to wait for the resource guard, so they are off without it.
+retry: {enabled: false}
+schedule: {time: "03:00"}          # the time `install-timer` puts in the launchd agent and failure notices
+# No overnight cutoff: judging goes on until every paper is done. It stops only at 02:59, which is the
+# day after a 03:00 start, so one run can use almost 24 hours and never runs into the next 03:00 one.
+# The digest is built and emailed after judging ends, so a long run delays it. Papers not judged by
+# then are judged first in the next run, oldest first.
+run: {time_budget_until: "02:59", max_papers: 5000}
+fetch: {initial_days: 3}
+calibration: {target_recall: 0.90, min_recall: 0.75, max_items_per_week: 25, stream_days: 14, negatives_per_positive: 3}
+
+email:
+  smtp: {host: smtp.gmail.com, port: 587, security: starttls}
+  from: ${SMTP_USER}
+  admin: ${ADMIN_EMAIL:-${OWNER_EMAIL}}
+  heartbeat: weekly
+
+feedback:
+  source: imap
+  imap_host: imap.gmail.com
+  imap_port: 993
+  address: ${SMTP_USER}
+  max_examples: 8
+
+# Off until an embedding model is downloaded. Off means every new paper goes to the judge, which is
+# slow on a CPU: `labdigest setup --only embed-model` turns it on so only the closest papers are judged.
+prefilter: {enabled: false, top_n: 150, min_sim: 0.35}
+
+journals: {}
+journal_groups: {}

@@ -57,6 +57,7 @@ Manual install, if you prefer: `python3 -m venv .venv && .venv/bin/pip install -
 | --- | --- |
 | `config.local.yaml` | Laptop settings: `mode: local`, no resource guard. This is the default config. |
 | `config.server.yaml` | Server settings: `mode: server`, the resource guard enforced, retries on, IMAP feedback. |
+| `config.desktop.yaml` | A Mac or desktop that does nothing else and runs the nightly job: no resource guard, no RAM watchdog, IMAP feedback, launchd schedule (see "Running nightly on a Mac" below). |
 | `.env` | Secrets and addresses (see below). Gitignored. |
 | `profiles/NAME/` | One folder per person ([profiles/README.md](profiles/README.md)). Gitignored except `example/`. |
 | `data/settings.override.yaml` | Small overlay the setup wizard writes (for example the embedding model it downloaded), so your hand-written config file is never rewritten. |
@@ -158,8 +159,8 @@ shows the traceback.
 | `feedback add --paper ID [--rating +\|-] [--note T]` | Record a rating from the terminal. |
 | `feedback report [--days N]` | What feedback says, per literature. |
 | `suggest-edits [-p NAME] [--days N]` | Propose `interests.md` changes from feedback, as a diff. Never edits the file. |
-| `install-timer [--print-only\|--apply]` | Shows the systemd timer units (default). `--apply` writes them after asking; it never enables or starts anything. |
-| `uninstall-timer [--print-only\|--apply]` | Shows, or with `--apply` removes, those unit files. |
+| `install-timer [--print-only\|--apply] [--target auto\|systemd\|launchd]` | Shows the nightly timer: a launchd agent on a Mac, systemd units elsewhere (`--target` overrides). `--apply` writes the files after asking; it never enables or starts anything. |
+| `uninstall-timer [--print-only\|--apply] [--target ...]` | Shows, or with `--apply` removes, those timer files. |
 | `alert [--reason T] [--send]` | Writes (default) or sends a test failure notice. |
 
 `-p` is `--profile`. Dates are `YYYY-MM-DD`.
@@ -212,6 +213,24 @@ Server specifics: the resource guard is enforced (50 GB RAM, 5 idle cores; the r
 `deploy/alert.py` (a standard-library-only script) emails a last-resort alert if the Python environment itself is
 broken. The files in `deploy/*.example` are inert templates; nothing in this project schedules itself.
 
+### Running nightly on a Mac (no server)
+
+A desktop Mac that does nothing else can run the whole job itself. It needs its own llama.cpp and model files
+(they are specific to the machine), your `.env`, and your `profiles/NAME/` folder; it does not need the resource guard.
+
+1. `bash scripts/setup.sh`, then add one line to `.env`: `LABDIGEST_CONFIG=config.desktop.yaml`
+   (`config.desktop.yaml` has no guard and no RAM watchdog, reads feedback over IMAP, and keeps the retry loop off).
+2. `labdigest setup`: install llama.cpp (an Intel Mac uses the prebuilt `macos-x64` download, which runs on the CPU only), download the model
+   after you confirm, and skip the two server-only steps (type `s`).
+3. `labdigest doctor`, `labdigest smoke-test`, then a first dry run (`scripts/run_nightly.sh`, which writes files and sends nothing).
+4. `labdigest install-timer --print-only` and read it. Then `labdigest install-timer --apply`, and load the agent with the
+   printed `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.labdigest.nightly.plist`.
+   The agent runs `scripts/run_scheduled.sh` (that is `labdigest run --send`) at the time in `schedule.time`, with `caffeinate`
+   so the Mac cannot sleep mid-run, and writes `data/logs/launchd.log`.
+5. Keep the Mac awake and logged in overnight. launchd runs a missed job when the Mac wakes, but a switched-off Mac skips that night.
+   Turn on the energy setting that stops automatic sleeping when the display is off, or schedule a wake yourself:
+   `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00` (labdigest never runs `sudo`).
+
 ## 8. Guided setup chapter
 
 Generated from `setup_steps/` by `scripts/sync_readme.py` (a test fails if it is out of date). In the program the
@@ -227,7 +246,7 @@ same steps run as `labdigest setup`.
 1. Mac or Linux with Homebrew: open Terminal and run `brew install llama.cpp`. If `brew` is not found, use the prebuilt download below.
 2. Windows: open PowerShell and run `winget install llama.cpp`.
 3. Prebuilt download (also the way to install on the Linux server without admin rights): open https://github.com/ggml-org/llama.cpp/releases and pick the newest release.
-4. Download the file for your system: `llama-b<number>-bin-macos-arm64.tar.gz` for an Apple-silicon Mac, `llama-b<number>-bin-ubuntu-x64.tar.gz` for Linux (the `vulkan` variant only if the machine has a supported GPU), or `llama-b<number>-bin-win-cpu-x64.zip` for Windows.
+4. Download the file for your system: `llama-b<number>-bin-macos-arm64.tar.gz` for an Apple-silicon Mac, `llama-b<number>-bin-macos-x64.tar.gz` for an Intel Mac (it runs on the CPU only), `llama-b<number>-bin-ubuntu-x64.tar.gz` for Linux (the `vulkan` variant only if the machine has a supported GPU), or `llama-b<number>-bin-win-cpu-x64.zip` for Windows.
 5. Extract it into this project's `bin/` folder and check where the program files landed (you should see a file called `llama-server`, or a program called `llama` that has a `serve` command). If the release page shows no file for your system, describe what the page lists.
 6. Last resort, build from source: `git clone https://github.com/ggml-org/llama.cpp.git`, then `cd llama.cpp`, `cmake -B build`, `cmake --build build -j`. This needs `git`, `cmake` and a C++ compiler, so ask for help installing those first.
 
@@ -238,6 +257,7 @@ Check: `labdigest doctor --only llama`
 If it fails, check in this order:
 
 - If a package-manager install runs but the model later fails with an unknown-architecture error, the package is too old: switch to the prebuilt download or a source build.
+- On an Intel Mac, `brew install llama.cpp` may have no ready-made package and start compiling for a long time. Press Ctrl-C and use the prebuilt `macos-x64` download instead.
 - If the program is installed but labdigest cannot find it, set `llm.server_cmd` in your config file, for example `[/opt/homebrew/bin/llama-server]` or `[bin/llama, serve]`.
 
 #### `judge-model`: The Inkling-2-Mini model file
@@ -418,6 +438,8 @@ If it fails, check in this order:
 2. From the laptop, copy the project without the heavy and secret parts: `rsync -av --exclude /data --exclude '/models*' --exclude /.env --exclude /.venv --exclude /bin --exclude /.git --exclude __pycache__ ./ username@server-address:~/labdigest/`. (Each --exclude skips something: `/data` is your database, `/models*` the big model files, `/.env` your secrets, `/.venv` the laptop's Python environment, `/bin` the laptop's llama.cpp, `/.git` the history. The leading slash means only the top-level folder of that name: a plain `--exclude data` would also skip the program's own `src/labdigest/data` and break it.) If `rsync` is missing, use `scp -r` for the folders you need, leaving out the same ones.
 3. On the server run `nproc` and `free -g` and read the results, so you can see whether the 5-core and 50 GB gates are realistic.
 
+> If this Mac or PC is itself the machine that runs the nightly job (a desktop that does nothing else), there is nothing to copy: type `s` to skip this step, and use `config.desktop.yaml`.
+
 Check: Does `ssh` log in, and does `ls ~/labdigest` show the project?
 
 If it fails, check in this order:
@@ -436,6 +458,8 @@ If it fails, check in this order:
 4. Secrets: run `labdigest setup --only mail-account` and `--only openalex-key` (and `--only ncbi-key` if used) on the server. Use the SECOND app password (`labdigest-server`). Never copy `.env` through chat.
 5. Always run with the server config: `labdigest --config config.server.yaml ...` (or `export LABDIGEST_CONFIG=config.server.yaml`).
 
+> If this Mac or PC is itself the machine that runs the nightly job, you have already done these installs here: type `s` to skip this step and go on to the timer step.
+
 Check: Do `labdigest --config config.server.yaml doctor` and then `labdigest --config config.server.yaml smoke-test` both pass on the server?
 
 If it fails, check in this order:
@@ -453,12 +477,22 @@ If it fails, check in this order:
 3. If linger says authentication is required, send your administrator the one-line request `loginctl enable-linger <username>`, or fall back to the cron entry that `install-timer --print-only` prints.
 4. Run `labdigest --config config.server.yaml run` once by hand. The resource gates may delay it with a plain-language reason. Then run `labdigest status`.
 
+**Switch it on (on a Mac that runs it every night)**
+
+1. Use `config.desktop.yaml` (no resource guard, mail read over IMAP): add the line `LABDIGEST_CONFIG=config.desktop.yaml` to `.env`, or add `--config config.desktop.yaml` to each command below.
+2. Print what would be installed, without installing anything: `labdigest install-timer --print-only`. On a Mac this shows a launchd agent that runs `scripts/run_scheduled.sh` (that is `labdigest run --send`) at 03:00 Mac time.
+3. Write it: `labdigest install-timer --apply` (it asks you to confirm). It puts one file in `~/Library/LaunchAgents/` and creates `data/logs/`; it never runs `launchctl` for you.
+4. Load it yourself with the line the print-out shows: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.labdigest.nightly.plist`.
+5. Keep the Mac awake overnight and stay logged in (the screen may lock): turn on the setting that stops it sleeping automatically when the display is off, or schedule a wake with `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00`. A sleeping Mac runs the job when it wakes; a switched-off Mac skips that night.
+6. Take it off again with `launchctl bootout gui/$(id -u)/local.labdigest.nightly` and then `labdigest uninstall-timer --apply`.
+
 > Expect an email the next morning only if something was relevant: no email is also a valid outcome.
 
 Check: Does `labdigest status` show the timer armed, the next run time and the last run result?
 
 If it fails, check in this order:
 
+- On a Mac, `launchctl print gui/$(id -u)/local.labdigest.nightly` shows whether the agent is loaded and its `last exit code`; `data/logs/launchd.log` holds the output of the last run.
 - `systemctl --user status labdigest.timer` shows whether the timer is armed; `journalctl --user -u labdigest` shows the last run's log.
 <!-- END GENERATED SETUP CHAPTER -->
 
@@ -467,8 +501,8 @@ If it fails, check in this order:
 ```text
 src/labdigest/     the program            templates/      email templates (HTML and plain text)
 setup_steps/       one YAML per setup step (the wizard and the chapter above are generated from these)
-deploy/            inert scheduler templates and the standalone alert script
-scripts/           setup.sh, run_nightly.sh, smoke_test.sh, sync_readme.py
+deploy/            inert scheduler templates (systemd, cron, launchd) and the standalone alert script
+scripts/           setup.sh, run_nightly.sh (dry run), run_scheduled.sh (the Mac's nightly command), smoke_test.sh, sync_readme.py
 profiles/          one folder per person (gitignored except example/)
 data/              database, cache, logs, outbox/, inbox/ (gitignored)
 models/, bin/      model files and the llama.cpp program (gitignored)
@@ -482,6 +516,7 @@ tests/             the test suite (python -m pytest, from the activated .venv; n
   file can take minutes; `llm.start_timeout_seconds` sets the wait.
 * A model that answers wrongly or in the wrong shape: `labdigest benchmark` compares the three answer strategies.
 * A run on the server ended with exit status 137 and `RAM guard` in the log: the watchdog saw more than `resources.max_used_ram_gb` in use (see `data/ram-guard-kill.txt` for the numbers). Find out why the memory grew (`labdigest benchmark`, a smaller `llm.judge.ctx_size`), or raise the limit on purpose; `--skip-gates` skips it for one command.
+* On a Mac, no digest arrived and `data/logs/launchd.log` has no entry for last night: the Mac was off, or nobody was logged in. `launchctl print gui/$(id -u)/local.labdigest.nightly` shows whether the agent is loaded and its `last exit code`.
 * Two runs at once are impossible: a second one logs that and exits (lock file `data/run.lock`).
 * Logs are in `data/logs/labdigest.log`; secrets are masked there.
 * Tests: `bash scripts/setup.sh --dev`, then `.venv/bin/python -m pytest`. They use a fake model server and never touch the

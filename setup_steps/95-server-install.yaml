@@ -18,6 +18,8 @@ groups:
       - "Model files: run `labdigest setup --only judge-model` (and `--only embed-model`) directly on the server if it can reach Hugging Face; otherwise copy from the laptop with `rsync -avP --partial models/<file name> user@server:~/labdigest/models/`."
       - "Secrets: run `labdigest setup --only mail-account` and `--only openalex-key` (and `--only ncbi-key` if used) on the server. Use the SECOND app password (`labdigest-server`). Never copy `.env` through chat."
       - "Always run with the server config: `labdigest --config config.server.yaml ...` (or `export LABDIGEST_CONFIG=config.server.yaml`)."
+know:
+  - "If this Mac or PC is itself the machine that runs the nightly job, you have already done these installs here: type `s` to skip this step and go on to the timer step."
 verify:
   manual: "Do `labdigest --config config.server.yaml doctor` and then `labdigest --config config.server.yaml smoke-test` both pass on the server?"
 troubleshoot:

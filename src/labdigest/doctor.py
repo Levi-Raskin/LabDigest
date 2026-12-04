@@ -283,7 +283,8 @@ def _gates_item(cfg: Config) -> DoctorResult:
         return P("gates", txt)
     ram = measure_ram_available()
     idle, _ = measure_idle_cores(min(r.cpu_sample_seconds, 3.0), r.cpu_mode)
-    return P("gates", f"measured only, the guard is OFF in {cfg.mode} mode: {gib(ram):.1f} GB RAM available, {idle:.1f} idle cores.")
+    why = "in local mode" if cfg.mode == "local" else "(resources.enforce is false)"
+    return P("gates", f"measured only, the guard is OFF {why}: {gib(ram):.1f} GB RAM available, {idle:.1f} idle cores.")
 
 
 def check_disk(cfg: Config) -> DoctorResult:

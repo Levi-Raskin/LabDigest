@@ -166,5 +166,8 @@ def test_apply_writes_only_the_three_unit_files(timer_cfg, tmp_path):
 
 def test_templates_are_inert_text(timer_cfg):
     for f in (ROOT / "deploy").glob("*.example"):
-        first = f.read_text().splitlines()[0]
-        assert first.startswith("#") and "never installs or starts" in first, f.name
+        lines = f.read_text().splitlines()
+        # a plist must begin with its XML line, so its notice is the comment that follows it
+        first = lines[1] if lines[0].startswith("<?xml") else lines[0]
+        assert first.startswith(("#", "<!--")), f.name
+        assert "never installs or starts" in first, f.name

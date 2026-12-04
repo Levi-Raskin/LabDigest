@@ -861,28 +861,40 @@ def suggest_edits_cmd(
 
 
 # --------------------------------------------------------------------------- scheduler files (print-only by default)
+TargetOpt = Annotated[str, typer.Option("--target", help="Which scheduler: auto (launchd on a Mac, systemd elsewhere), systemd or launchd.")]
+
+
 @app.command("install-timer")
 @guarded
 def install_timer(
     ctx: typer.Context,
-    print_only: Annotated[bool, typer.Option("--print-only/--apply", help="Print the unit files (the default), or write them after asking.")] = True,
+    print_only: Annotated[bool, typer.Option("--print-only/--apply", help="Print the scheduler files (the default), or write them after asking.")] = True,
+    target: TargetOpt = "auto",
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Show the systemd timer for the Linux server. Writes nothing unless you pass --apply, and never enables or starts anything."""
+    """Show the nightly timer: launchd on a Mac, systemd on the Linux server. Writes nothing unless you pass --apply, and never enables or starts anything."""
     from labdigest import timer as tm
 
+    try:
+        kind = tm.resolve_target(target)
+    except ValueError as e:
+        raise UserError(str(e)) from e
     sess = open_session(ctx, config, verbose)
-    plan = tm.build_plan(sess.cfg)
+    plan = tm.build_launchd_plan(sess.cfg) if kind == "launchd" else tm.build_plan(sess.cfg)
     if print_only:
         say(tm.format_plan(plan))
         say("\nNothing was installed. To write these files, run again with --apply.")
         return
-    if not sys.platform.startswith("linux"):
-        raise UserError("--apply writes systemd user units, which only make sense on the Linux server. Use --print-only here.")
-    say(f"This will write {len(plan.units)} small text files into {plan.target_dir} (outside the repository):")
+    if kind == "launchd" and sys.platform != "darwin":
+        raise UserError("--apply writes a launchd agent, which only makes sense on a Mac. Use --print-only here, or --target systemd on the Linux server.")
+    if kind == "systemd" and not sys.platform.startswith("linux"):
+        raise UserError("--apply writes systemd user units, which only make sense on the Linux server. On a Mac, use --target launchd (the default there). Use --print-only to read the output anywhere.")
+    say(f"This will write {len(plan.units)} small text file{'s' if len(plan.units) != 1 else ''} into {plan.target_dir} (outside the repository):")
     for n in plan.units:
         say(f"  {n}")
+    for d in plan.make_dirs:
+        say(f"and create the folder {d} (inside the repository) if it is missing.")
     say("It does not enable or start anything.")
     if typer.prompt("Write them now? [y/N]", default="n", show_default=False).strip().lower() not in ("y", "yes"):
         say("Nothing was written.")
@@ -896,18 +908,24 @@ def install_timer(
 def uninstall_timer(
     ctx: typer.Context,
     print_only: Annotated[bool, typer.Option("--print-only/--apply", help="Show what would be removed (the default), or remove the files after asking.")] = True,
+    target: TargetOpt = "auto",
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Show (or, with --apply, remove) the timer's unit files. Never touches anything else."""
+    """Show (or, with --apply, remove) the timer's files. Never touches anything else."""
     from labdigest import timer as tm
 
+    try:
+        kind = tm.resolve_target(target)
+    except ValueError as e:
+        raise UserError(str(e)) from e
     open_session(ctx, config, verbose)
-    files, cmds = tm.removal_plan()
+    files, cmds = tm.removal_plan_launchd() if kind == "launchd" else tm.removal_plan()
+    where = "~/Library/LaunchAgents/" if kind == "launchd" else "~/.config/systemd/user/"
     if not files:
-        say("No labdigest unit files are installed in ~/.config/systemd/user/.")
+        say(f"No labdigest timer files are installed in {where}.")
         return
-    say("Unit files found:\n" + "\n".join(f"  {f}" for f in files))
+    say("Files found:\n" + "\n".join(f"  {f}" for f in files))
     say("Run these yourself first:\n" + "\n".join(f"  {c}" for c in cmds))
     if print_only:
         say("\nNothing was removed. Run again with --apply to delete the files listed above.")

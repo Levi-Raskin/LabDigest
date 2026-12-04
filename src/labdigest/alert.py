@@ -105,10 +105,25 @@ def journal_tail(unit: str, lines: int = 40) -> str:
         return "(journalctl not available)"
 
 
+def file_tail(path: Path, lines: int = 40) -> str:
+    """The last lines of a log file (macOS has no journalctl; launchd writes data/logs/launchd.log)."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 20000))
+            text = fh.read().decode("utf-8", "replace")
+        out = "\n".join(text.splitlines()[-lines:]).strip()
+        return out or "(the log file is empty)"
+    except OSError:
+        return "(the log file could not be read)"
+
+
 def main(argv: list | None = None) -> int:
     ap = argparse.ArgumentParser(description="Send (or, by default, only write) a labdigest failure notice.")
     ap.add_argument("--reason", default="systemd unit failed")
     ap.add_argument("--unit", default="labdigest.service", help="systemd user unit whose journal tail is included")
+    ap.add_argument("--log-file", default="", help="include the end of this log file (relative to the project) instead of the systemd journal")
     ap.add_argument("--send", action="store_true", help="really email the admin (default: write a file only)")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
     a = ap.parse_args(argv)
@@ -116,7 +131,12 @@ def main(argv: list | None = None) -> int:
     env = read_env(root / ".env")
     host = env.get("LABDIGEST_SMTP_HOST", "smtp.gmail.com")
     port = int(env.get("LABDIGEST_SMTP_PORT", "587") or 587)
-    body = f"{a.reason}\n\nLast journal lines for {a.unit}:\n{journal_tail(a.unit)}\n\nHost: {os.uname().nodename if hasattr(os, 'uname') else 'unknown'}\n"
+    if a.log_file:
+        lp = Path(a.log_file)
+        tail = f"Last lines of {a.log_file}:\n{file_tail(lp if lp.is_absolute() else root / lp)}"
+    else:
+        tail = f"Last journal lines for {a.unit}:\n{journal_tail(a.unit)}"
+    body = f"{a.reason}\n\n{tail}\n\nHost: {os.uname().nodename if hasattr(os, 'uname') else 'unknown'}\n"
     where = deliver_alert(f"Paper digest FAILED {time.strftime('%Y-%m-%d')}: {a.reason}"[:200], body, env=env,
                           data_dir=root / "data", send=a.send, host=host, port=port)
     print("alert:", where)

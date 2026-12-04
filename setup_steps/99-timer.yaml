@@ -16,9 +16,18 @@ groups:
       - "Install the user units: `labdigest --config config.server.yaml install-timer --apply` (it asks you to confirm), then `systemctl --user enable --now labdigest.timer` and `loginctl enable-linger $USER`."
       - "If linger says authentication is required, send your administrator the one-line request `loginctl enable-linger <username>`, or fall back to the cron entry that `install-timer --print-only` prints."
       - "Run `labdigest --config config.server.yaml run` once by hand. The resource gates may delay it with a plain-language reason. Then run `labdigest status`."
+  - title: Switch it on (on a Mac that runs it every night)
+    steps:
+      - "Use `config.desktop.yaml` (no resource guard, mail read over IMAP): add the line `LABDIGEST_CONFIG=config.desktop.yaml` to `.env`, or add `--config config.desktop.yaml` to each command below."
+      - "Print what would be installed, without installing anything: `labdigest install-timer --print-only`. On a Mac this shows a launchd agent that runs `scripts/run_scheduled.sh` (that is `labdigest run --send`) at 03:00 Mac time."
+      - "Write it: `labdigest install-timer --apply` (it asks you to confirm). It puts one file in `~/Library/LaunchAgents/` and creates `data/logs/`; it never runs `launchctl` for you."
+      - "Load it yourself with the line the print-out shows: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.labdigest.nightly.plist`."
+      - "Keep the Mac awake overnight and stay logged in (the screen may lock): turn on the setting that stops it sleeping automatically when the display is off, or schedule a wake with `sudo pmset repeat wakeorpoweron MTWRFSU 02:55:00`. A sleeping Mac runs the job when it wakes; a switched-off Mac skips that night."
+      - "Take it off again with `launchctl bootout gui/$(id -u)/local.labdigest.nightly` and then `labdigest uninstall-timer --apply`."
 know:
   - "Expect an email the next morning only if something was relevant: no email is also a valid outcome."
 verify:
   manual: "Does `labdigest status` show the timer armed, the next run time and the last run result?"
 troubleshoot:
+  - "On a Mac, `launchctl print gui/$(id -u)/local.labdigest.nightly` shows whether the agent is loaded and its `last exit code`; `data/logs/launchd.log` holds the output of the last run."
   - "`systemctl --user status labdigest.timer` shows whether the timer is armed; `journalctl --user -u labdigest` shows the last run's log."
