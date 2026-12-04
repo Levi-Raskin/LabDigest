@@ -27,16 +27,21 @@ llm:
   judge:
     model: Inkling-2-Mini
     gguf: models/Inkling-2-Mini-IQ4_NL.gguf    # `labdigest setup --only judge-model` downloads it here
-    # The context window is a ceiling, not a target. The judge prompt is the profile, a few feedback
-    # examples and one abstract, so a bigger window does not make scoring faster or better by itself.
-    # This model keeps a separate cache for each of its three passes, so memory grows faster with the
-    # window than for a plain model: read "KV buffer size" in the newest data/logs/llama-judge-*.log after a start,
-    # and do not go above the model's trained context ("n_ctx_train" in the same log).
-    ctx_size: 32768
+    # Eight papers are judged at the same time. That is eight slots in ONE llama.cpp server: the model's
+    # weights are loaded once and shared, so this needs far less RAM than eight copies of the model, and it
+    # is usually faster than eight separate servers, which would fight over the same cores and memory bandwidth.
+    # `ctx_size` is the window for EACH slot (a prompt is the profile, a few feedback examples and one abstract,
+    # about 4,500 tokens, plus up to max_output_tokens of answer). The server is started with ctx_size x parallel
+    # in total (8 x 12288 = 98304), and only the KV cache grows with that, not the weights.
+    # This model keeps a separate cache for each of its three passes, so memory grows faster with the window than
+    # for a plain model: read "KV buffer size" in the newest data/logs/llama-judge-*.log after a start, and do not
+    # go above the model's trained context ("n_ctx_train" in the same log) per slot. A run also logs
+    # "the judge server is using N GB of RAM" after its first paper. Set parallel: 1 to go back to one at a time.
+    ctx_size: 12288
     max_output_tokens: 1500
     reasoning_effort: minimal
     temperature: 0
-    parallel: 1
+    parallel: 8
   embed: {model: "", gguf: "", ctx_size: 2048}   # `labdigest setup --only embed-model` fills this in
 
 # No guard: nothing is measured before a run and the RAM watchdog is never armed.

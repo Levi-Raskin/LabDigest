@@ -339,7 +339,7 @@ def format_run(rep) -> str:
     j = rep.judged
     if j.attempted or j.pending:
         L.append(f"Judged: {j.attempted} paper(s), {j.ok} valid, {j.failed} failed, {j.pending} left pending, {j.flagged} held back for instruction-like text"
-                 + (f"; {j.completion_tokens / j.seconds:.1f} tokens/s" if j.seconds else ""))
+                 + (f"; {j.tokens_per_second:.1f} tokens/s overall" if j.tokens_per_second else ""))
     for d in rep.digests:
         L.append(f"  {d.profile}: {d.status}" + (f", {d.n_shown} shown, {d.n_near} near miss(es) from {d.n_screened} screened" if d.n_screened else "")
                  + (f"  {d.path}" if d.path else "") + (f"  ({d.note})" if d.note else ""))

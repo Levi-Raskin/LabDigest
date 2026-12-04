@@ -93,6 +93,13 @@ In the config file under `llm:`
   (or `LABDIGEST_LLM_ENDPOINT`). The name sent to the server is `llm.judge.model` (or `LABDIGEST_LLM_MODEL`).
   The endpoint must be a loopback address.
 * `llm.judge.gguf`: the model file (the Inkling-2-Mini IQ4_NL file in this repository by default).
+* `llm.judge.parallel`: how many papers are judged at the same time (1 to 32). They are slots in one llama.cpp
+  server, so the model's weights are loaded once and shared; this needs much less RAM than running that many copies
+  of the model. `llm.judge.ctx_size` is the window of each slot, and the server is started with `ctx_size x parallel`
+  in total. `config.desktop.yaml` uses 8 slots of 12288. A run logs "the judge server is using N GB of RAM" after its
+  first paper. The first paper in each slot has to read the profile text again, so a run starts a little slower
+  than it continues. With `backend: external` this setting only controls how many requests are sent at once; start
+  your own server with at least that many slots.
 * `llm.embed`: an optional small embedding model for the prefilter (`labdigest setup --only embed-model`).
   The prefilter is off by default; with it off every new paper goes to the judge.
 
@@ -514,6 +521,9 @@ tests/             the test suite (python -m pytest, from the activated .venv; n
 * `labdigest doctor` first: each failure lists likely causes, most likely first, and the matching `labdigest setup --only <step>`.
 * "LLM server failed to start": `labdigest doctor --only llama` and `--only judge-model`. The first load of a 17 GB
   file can take minutes; `llm.start_timeout_seconds` sets the wait.
+* Parallel judging ran out of memory or is slower than before: lower `llm.judge.parallel` (4 first) or
+  `llm.judge.ctx_size`; `parallel: 1` is the old one-at-a-time behaviour. The judge's memory is in the log line
+  "the judge server is using N GB of RAM" and in "KV buffer size" in `data/logs/llama-judge-*.log`.
 * A model that answers wrongly or in the wrong shape: `labdigest benchmark` compares the three answer strategies.
 * A run on the server ended with exit status 137 and `RAM guard` in the log: the watchdog saw more than `resources.max_used_ram_gb` in use (see `data/ram-guard-kill.txt` for the numbers). Find out why the memory grew (`labdigest benchmark`, a smaller `llm.judge.ctx_size`), or raise the limit on purpose; `--skip-gates` skips it for one command.
 * On a Mac, no digest arrived and `data/logs/launchd.log` has no entry for last night: the Mac was off, or nobody was logged in. `launchctl print gui/$(id -u)/local.labdigest.nightly` shows whether the agent is loaded and its `last exit code`.

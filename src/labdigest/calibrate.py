@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from labdigest.config import Config
+from labdigest.judge import judge_many
 from labdigest.models import Paper
 from labdigest.prefilter import build_query_texts, ensure_embeddings, paper_text, run_prefilter
 from labdigest.profiles import DEFAULT_THRESHOLD, LoadedProfile
@@ -202,16 +203,21 @@ class CalibrationResult:
 
 
 def _judge_all(judge, papers: Sequence[Paper], progress: Callable[[str], None] | None, label: str) -> list[Scored]:
-    out: list[Scored] = []
-    for i, p in enumerate(papers, 1):
-        o = judge.judge_paper(p)
+    results: dict[int, Scored] = {}
+    done = 0
+
+    def collect(i: int, p: Paper, o) -> None:
+        nonlocal done
         if o.ok and o.result is not None:
-            out.append(Scored(p, int(o.result.score), o.result.rationale, True))
+            results[i] = Scored(p, int(o.result.score), o.result.rationale, True)
         else:
-            out.append(Scored(p, 0, o.failure or "invalid output", False))  # a failure is never shown, so it counts as a miss
-        if progress and (i % 10 == 0 or i == len(papers)):
-            progress(f"{label}: judged {i}/{len(papers)}")
-    return out
+            results[i] = Scored(p, 0, o.failure or "invalid output", False)  # a failure is never shown, so it counts as a miss
+        done += 1
+        if progress and (done % 10 == 0 or done == len(papers)):
+            progress(f"{label}: judged {done}/{len(papers)}")
+
+    judge_many(judge, papers, on_outcome=collect)
+    return [results[i] for i in range(len(papers))]  # the order of `papers`, whatever order the answers arrived in
 
 
 def check_prefilter(cfg: Config, store: Store, lp: LoadedProfile, embed_llm, positives: Sequence[Paper],

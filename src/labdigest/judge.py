@@ -6,9 +6,12 @@ the model returns is trusted until it has passed schema validation and the evide
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 import re
+from collections.abc import Callable, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -243,6 +246,11 @@ class Judge:
         self.force = force_strategy
         self.start = "schema"  # the strategy that worked last starts the next paper
 
+    @property
+    def workers(self) -> int:
+        """How many papers may be judged at the same time (llm.judge.parallel)."""
+        return max(1, int(getattr(self.llm, "workers", 1)))
+
     # -- one request in the given mode
     def _request(self, mode: str, paper: Paper, correction: str) -> tuple[str, int, float, str]:
         if mode == "schema":
@@ -329,3 +337,48 @@ class Judge:
         out.evidence_ok = False
         log.info("judge failed for %s: %s", paper.id, out.failure)
         return out
+
+
+def judge_many(judge: "Judge", papers: Sequence[Paper], *, workers: int | None = None,
+               deadline: dt.datetime | None = None, now: Callable[[], dt.datetime] | None = None,
+               on_outcome: Callable[[int, Paper, JudgeOutcome], None]) -> int:
+    """Judge papers with up to `workers` requests in flight; returns how many were never started.
+
+    Papers are started in the given order. After the deadline no new paper is started, but the ones already
+    running finish. `on_outcome(index, paper, outcome)` is always called here in the calling thread, one outcome at
+    a time, so it can write to the database without locking. Outcomes arrive in completion order, not list order.
+    An LlmError from any paper stops the rest and propagates. With one worker nothing runs in a thread.
+    """
+    n = max(1, int(workers if workers is not None else judge.workers))
+    now = now or (lambda: dt.datetime.now().astimezone())
+    papers = list(papers)
+
+    def expired() -> bool:
+        return deadline is not None and now() >= deadline
+
+    if n == 1:
+        for i, p in enumerate(papers):
+            if expired():
+                return len(papers) - i
+            on_outcome(i, p, judge.judge_paper(p))
+        return 0
+
+    pool = ThreadPoolExecutor(max_workers=n, thread_name_prefix="judge")
+    running: dict[Future, tuple[int, Paper]] = {}
+    nxt = 0
+    try:
+        while True:
+            while nxt < len(papers) and len(running) < n and not expired():
+                running[pool.submit(judge.judge_paper, papers[nxt])] = (nxt, papers[nxt])
+                nxt += 1
+            if not running:
+                break
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for fut in done:
+                i, p = running.pop(fut)
+                on_outcome(i, p, fut.result())  # re-raises an LlmError raised in the worker thread
+        pool.shutdown(wait=True)
+    except BaseException:
+        pool.shutdown(wait=False, cancel_futures=True)  # in-flight requests end when the caller stops the server
+        raise
+    return len(papers) - nxt

@@ -123,8 +123,8 @@ def run_smoke(cfg: Config, *, offline: bool = False, skip_gates: bool = False, h
         finally:
             srv.stop()
         rep.add("judge", "PASS" if st.ok == st.attempted and st.attempted else "FAIL",
-                f"{st.ok}/{st.attempted} papers got a valid, evidence-checked answer in {st.seconds:.0f} s "
-                f"({st.completion_tokens / st.seconds:.1f} tokens/s)" if st.seconds else f"{st.ok}/{st.attempted} valid")
+                f"{st.ok}/{st.attempted} papers got a valid, evidence-checked answer in {st.wall or st.seconds:.0f} s "
+                f"({st.tokens_per_second:.1f} tokens/s)" if st.tokens_per_second else f"{st.ok}/{st.attempted} valid")
         cands, _ = candidates_from_scores(store, lp, phash, chosen)
         by_id = {c.paper.id: c for c in cands}
         rel, irr = by_id.get(chosen[0].id), by_id.get(chosen[1].id)

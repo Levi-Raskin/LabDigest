@@ -14,6 +14,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,12 +66,14 @@ class LlmStats:
     elapsed: float = 0.0
     restarts: int = 0
     history: list[tuple[int, float]] = field(default_factory=list)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, r: ChatResult) -> None:
-        self.calls += 1
-        self.completion_tokens += r.completion_tokens
-        self.elapsed += r.elapsed
-        self.history.append((r.completion_tokens, r.elapsed))
+        with self._lock:  # several judge requests finish at the same time when judging in parallel
+            self.calls += 1
+            self.completion_tokens += r.completion_tokens
+            self.elapsed += r.elapsed
+            self.history.append((r.completion_tokens, r.elapsed))
 
     @property
     def tokens_per_second(self) -> float:
@@ -193,6 +196,9 @@ class LlmServer:
         self.stats = LlmStats()
         self._sleep, self._clock = sleep, clock
         self._restarts_left = 1
+        self._restart_lock = threading.Lock()  # one worker restarts a dead server; the others wait and retry
+        self._generation = 0  # counts restarts, so a worker can tell the server was already restarted
+        self._restarting = False
         self._atexit = False
         self._log_path: Path | None = None
         self._http: httpx.Client | None = None
@@ -205,6 +211,13 @@ class LlmServer:
         if getattr(self.sub, "gguf", ""):
             return Path(self.sub.gguf).name
         return "model"
+
+    @property
+    def workers(self) -> int:
+        """How many requests the judge sends at once (the number of llama.cpp slots). The embedder always uses one."""
+        if self.kind != "judge":
+            return 1
+        return max(1, int(self.cfg.llm.judge.parallel))
 
     @property
     def pid_file(self) -> Path:
@@ -222,7 +235,8 @@ class LlmServer:
             raise LlmStartError(f"llm.host must be a loopback address, got {host!r}")
         argv = [*cmd, "-m", str(self.gguf_path()), "--host", host, "--port", str(port)]
         if has_flag(h, "--ctx-size", "-c"):
-            argv += ["--ctx-size", str(self.sub.ctx_size)]
+            # llama.cpp divides --ctx-size among its parallel slots, so ctx_size in the config is per slot
+            argv += ["--ctx-size", str(self.sub.ctx_size * self.workers)]
         threads = self.cfg.llm.threads
         if threads not in ("auto", None, 0) and has_flag(h, "--threads", "-t"):
             argv += ["--threads", str(threads)]
@@ -247,7 +261,8 @@ class LlmServer:
 
     def start(self) -> "LlmServer":
         if self._http is None:
-            self._http = httpx.Client(timeout=self.cfg.llm.request_timeout_seconds)
+            # parallel requests share the CPU, so each one waits longer for its answer
+            self._http = httpx.Client(timeout=self.cfg.llm.request_timeout_seconds * self.workers)
         if not self.managed:
             self._check_external()
             return self
@@ -340,6 +355,19 @@ class LlmServer:
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
+    def memory_gb(self) -> float | None:
+        """RAM the managed server uses right now, in GB (None when not managed or not measurable)."""
+        if self.proc is None or self.proc.poll() is not None:
+            return None
+        try:
+            import psutil
+
+            p = psutil.Process(self.proc.pid)
+            total = p.memory_info().rss + sum(c.memory_info().rss for c in p.children(recursive=True))
+            return total / 1e9
+        except Exception:
+            return None
+
     def stop(self) -> None:
         """Stop the server and wait for the process to exit so its memory is released."""
         if self._http is not None:
@@ -384,11 +412,16 @@ class LlmServer:
 
     # ------------------------------------------------------------------ requests
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        if self._http is None:
+        http = self._http
+        if http is None:
+            if self._restarting:
+                raise _Transport("server is restarting")
             raise LlmError("server is not started")
         try:
-            r = self._http.post(self.base_url + path, json=body)
+            r = http.post(self.base_url + path, json=body)
         except httpx.TransportError as e:
+            raise _Transport(str(e)) from e
+        except RuntimeError as e:  # httpx: the client was closed by a restart in another worker
             raise _Transport(str(e)) from e
         if r.status_code >= 400:
             raise LlmRequestError(f"llama.cpp answered HTTP {r.status_code}: {scrub(r.text[:300])}", r.status_code)
@@ -401,18 +434,27 @@ class LlmServer:
         """Retry an LLM call twice; restart a dead managed server once; then fail the run."""
         last: Exception | None = None
         for attempt in range(3):
+            generation = self._generation
             try:
                 return fn()
             except _Transport as e:
                 last = e
                 if self.managed and not self.alive():
-                    if self._restarts_left <= 0:
-                        raise LlmFatal("llama.cpp server died again after one restart") from e
-                    self._restarts_left -= 1
-                    self.stats.restarts += 1
-                    log.error("llama.cpp server died; restarting it once")
-                    self.stop()
-                    self.start()
+                    with self._restart_lock:
+                        if self._generation != generation and self.alive():
+                            continue  # another worker already restarted the server: send the request again
+                        if self._restarts_left <= 0:
+                            raise LlmFatal("llama.cpp server died again after one restart") from e
+                        self._restarts_left -= 1
+                        self.stats.restarts += 1
+                        log.error("llama.cpp server died; restarting it once")
+                        self._restarting = True
+                        try:
+                            self.stop()
+                            self.start()
+                        finally:
+                            self._restarting = False
+                        self._generation += 1
                 else:
                     self._sleep(2.0 * (attempt + 1))
             except LlmRequestError as e:

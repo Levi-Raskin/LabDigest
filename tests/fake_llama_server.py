@@ -7,8 +7,11 @@ a keyword rule so that the whole pipeline can be exercised without a 17 GB model
 
 Behaviour switches (environment variables, so tests can set them per test):
   FAKE_LLAMA_KEYWORDS   comma list; a paper whose text contains one scores 8, otherwise 2
-  FAKE_LLAMA_MODE       ok | bad_evidence | garbage | fenced | no_schema | die_after_1 | obey_injection
+  FAKE_LLAMA_MODE       ok | bad_evidence | garbage | fenced | no_schema | die_after_1 | die_once | obey_injection
   FAKE_LLAMA_DELAY      seconds /health answers 503 before it is ready
+  FAKE_LLAMA_SLEEP      seconds each chat answer takes (to see requests overlap; GET /test-stats reports how many did)
+  FAKE_LLAMA_DIE_FILE   die_once: the server exits on the first chat request when this file does not exist yet, and creates it
+  FAKE_LLAMA_ARGV_FILE  the command-line flags this server was started with are written here
 """
 import hashlib
 import json
@@ -32,7 +35,8 @@ HELP = """usage: fake-llama [options]
 """
 
 START = time.time()
-STATE = {"calls": 0}
+STATE = {"calls": 0, "inflight": 0, "max_inflight": 0}
+STATE_LOCK = threading.Lock()
 
 
 def tokens(text):
@@ -99,6 +103,8 @@ class H(BaseHTTPRequestHandler):
             if time.time() - START < delay:
                 return self._send(503, {"error": "loading"})
             return self._send(200, {"status": "ok"})
+        if self.path.startswith("/test-stats"):
+            return self._send(200, dict(STATE))
         if self.path.startswith("/v1/models"):
             return self._send(200, {"data": [{"id": "fake"}]})
         self._send(404, {"error": "not found"})
@@ -112,9 +118,24 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, {"data": [{"index": i, "embedding": embed(t)} for i, t in enumerate(inp)]})
         if self.path.endswith("/chat/completions"):
             mode = os.environ.get("FAKE_LLAMA_MODE", "ok")
-            STATE["calls"] += 1
-            if mode == "die_after_1" and STATE["calls"] > 1:
+            with STATE_LOCK:
+                STATE["calls"] += 1
+                calls = STATE["calls"]
+            if mode == "die_after_1" and calls > 1:
                 os._exit(3)
+            if mode == "die_once":
+                marker = os.environ.get("FAKE_LLAMA_DIE_FILE", "")
+                if marker and not os.path.exists(marker):
+                    open(marker, "w").close()
+                    os._exit(3)
+            with STATE_LOCK:
+                STATE["inflight"] += 1
+                STATE["max_inflight"] = max(STATE["max_inflight"], STATE["inflight"])
+            try:
+                time.sleep(float(os.environ.get("FAKE_LLAMA_SLEEP", "0")))
+            finally:
+                with STATE_LOCK:
+                    STATE["inflight"] -= 1
             if mode == "no_schema" and body.get("response_format"):
                 return self._send(400, {"error": {"message": "response_format not supported"}})
             if mode == "garbage":
@@ -138,6 +159,9 @@ def main(argv):
         print(HELP)
         return 0
     host, port = "127.0.0.1", 8080
+    if os.environ.get("FAKE_LLAMA_ARGV_FILE"):
+        with open(os.environ["FAKE_LLAMA_ARGV_FILE"], "w", encoding="utf-8") as fh:
+            fh.write(" ".join(argv))
     for i, a in enumerate(argv):
         if a == "--host":
             host = argv[i + 1]

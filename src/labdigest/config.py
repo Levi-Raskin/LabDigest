@@ -24,6 +24,9 @@ BASE_HTTP_HOSTS = (
 )
 
 
+MAX_PARALLEL = 32  # a sanity limit, far above what one CPU can use
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -31,11 +34,11 @@ class _Strict(BaseModel):
 class JudgeCfg(_Strict):
     model: str = "Inkling-2-Mini"  # name sent to the endpoint and recorded with every score
     gguf: str = ""  # model file (managed backend only)
-    ctx_size: int = 16384
+    ctx_size: int = 16384  # per parallel request: the server is started with ctx_size * parallel in total
     max_output_tokens: int = 1500  # reasoning tokens count against this
     reasoning_effort: str = "minimal"  # sent as the per-request `reasoning_effort` field
     temperature: float = 0.0
-    parallel: int = 1
+    parallel: int = 1  # papers judged at the same time: that many slots in ONE llama.cpp server (one copy of the model)
 
 
 class EmbedCfg(_Strict):
@@ -286,8 +289,9 @@ class Config(_Strict):
             out.append("llm.judge.gguf is empty (managed backend needs a model file)")
         if self.prefilter.enabled and self.llm.backend == "managed" and not self.llm.embed.gguf:
             out.append("prefilter.enabled is true but llm.embed.gguf is empty")
-        if self.llm.judge.parallel != 1:
-            out.append("llm.judge.parallel must be 1")
+        if not isinstance(self.llm.judge.parallel, int) or isinstance(self.llm.judge.parallel, bool) \
+                or not 1 <= self.llm.judge.parallel <= MAX_PARALLEL:
+            out.append(f"llm.judge.parallel must be a whole number from 1 to {MAX_PARALLEL}")
         return out
 
 

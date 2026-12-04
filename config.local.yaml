@@ -33,7 +33,7 @@ llm:
     max_output_tokens: 1500        # reasoning tokens count against this
     reasoning_effort: minimal      # none | minimal | low | medium | high | xhigh | max
     temperature: 0
-    parallel: 1
+    parallel: 1    # papers judged at once (slots in one server); ctx_size is then the window for each slot
   embed:                           # optional: only needed when prefilter.enabled is true
     model: ""
     gguf: ""

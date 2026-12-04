@@ -21,7 +21,7 @@ from labdigest.digest import RenderedDigest, render_digest
 from labdigest.feedback import feedback_examples, poll as poll_feedback, useful_papers
 from labdigest.fetcher import FetchSummary, run_fetch
 from labdigest.http import make_http
-from labdigest.judge import Judge
+from labdigest.judge import Judge, judge_many
 from labdigest.llm import LlmError, LlmFatal, LlmServer, LlmStartError, install_signal_cleanup, kill_stale
 from labdigest.mailer import MailError, SendRefused, deliver
 from labdigest.models import Paper
@@ -111,7 +111,14 @@ class JudgeStats:
     pending: int = 0
     flagged: int = 0
     completion_tokens: int = 0
-    seconds: float = 0.0
+    seconds: float = 0.0  # summed over papers: with parallel judging this is longer than the clock time
+    wall: float = 0.0  # clock time spent judging
+
+    @property
+    def tokens_per_second(self) -> float:
+        """Answer tokens per second across all papers at once (what the machine delivers)."""
+        t = self.wall or self.seconds
+        return self.completion_tokens / t if t else 0.0
 
 
 @dataclass
@@ -161,21 +168,31 @@ def record_outcome(store: Store, lp: LoadedProfile, phash: str, model: str, pape
 def judge_papers(store: Store, lp: LoadedProfile, judge: Judge, papers: list[Paper], *, phash: str, model: str,
                  deadline: dt.datetime | None, now: Callable[[], dt.datetime]) -> JudgeStats:
     st = JudgeStats()
-    for i, p in enumerate(papers):
-        if deadline is not None and now() >= deadline:
-            st.pending = len(papers) - i  # the rest stay unscored: judged first next run, oldest first
-            log.warning("time budget reached: %d papers left pending", st.pending)
-            break
-        out = judge.judge_paper(p)
-        record_outcome(store, lp, phash, model, p, out)
+    workers = judge.workers
+    total = len(papers)
+    if workers > 1 and total:
+        log.info("judging %d papers for %s, %d at a time", total, lp.name, min(workers, total))
+    t0 = time.monotonic()
+
+    def record(_i: int, p: Paper, out) -> None:
+        record_outcome(store, lp, phash, model, p, out)  # runs in this thread only, so the database needs no lock
         st.attempted += 1
         st.ok += int(out.ok)
         st.failed += int(not out.ok)
         st.flagged += int(any(f.startswith("injection:") for f in out.flags))
         st.completion_tokens += out.completion_tokens
         st.seconds += out.elapsed
-        if (i + 1) % 10 == 0:
-            log.info("judged %d/%d for %s", i + 1, len(papers), lp.name)
+        if st.attempted == 1 and workers > 1:
+            gb = getattr(judge.llm, "memory_gb", lambda: None)()
+            if gb:
+                log.info("the judge server is using %.1f GB of RAM with %d parallel slots", gb, workers)
+        if st.attempted % 10 == 0:
+            log.info("judged %d/%d for %s", st.attempted, total, lp.name)
+
+    st.pending = judge_many(judge, papers, workers=workers, deadline=deadline, now=now, on_outcome=record)
+    st.wall = time.monotonic() - t0
+    if st.pending:
+        log.warning("time budget reached: %d papers left pending", st.pending)  # judged first next run, oldest first
     return st
 
 
@@ -384,7 +401,7 @@ def _run_locked(cfg: Config, opts: RunOptions, rep: RunReport, sleep, clock, htt
                     judge = Judge(srv, lp, examples=feedback_examples(store, lp, cfg.feedback.max_examples))
                     st = judge_papers(store, lp, judge, todo[lp.name], phash=phash[lp.name], model=model,
                                       deadline=deadline, now=clock)
-                    for k in ("attempted", "ok", "failed", "pending", "flagged", "completion_tokens", "seconds"):
+                    for k in ("attempted", "ok", "failed", "pending", "flagged", "completion_tokens", "seconds", "wall"):
                         setattr(rep.judged, k, getattr(rep.judged, k) + getattr(st, k))
             except LlmStartError as e:
                 return _fail(cfg, store, run_id, rep, "LLM server failed to start", str(e), attempts, opts.send)

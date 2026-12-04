@@ -31,11 +31,13 @@ def test_desktop_config_has_no_guard_and_no_watchdog():
     assert ramguard.describe(cfg) == "RAM watchdog: off (resources.enforce is false)."
 
 
-def test_desktop_config_reads_feedback_over_imap_and_has_a_big_context_and_a_3am_schedule():
+def test_desktop_config_reads_feedback_over_imap_judges_eight_at_once_and_has_a_3am_schedule():
     cfg = load_config("config.desktop.yaml", root=ROOT, env=ENV)
     assert cfg.feedback.source == "imap" and cfg.email.heartbeat == "weekly"
     assert cfg.schedule.time == "03:00" and cfg.run.time_budget_until == "02:59"
-    assert cfg.llm.judge.ctx_size > 16384 and cfg.llm.judge.gguf == "models/Inkling-2-Mini-IQ4_NL.gguf"
+    j = cfg.llm.judge
+    assert j.parallel == 8 and j.ctx_size >= 8192  # eight slots, each with room for the prompt and the answer
+    assert j.ctx_size * j.parallel > 16384 and j.gguf == "models/Inkling-2-Mini-IQ4_NL.gguf"
     assert cfg.llm.host == "127.0.0.1" and cfg.timezone == "America/Los_Angeles"
 
 
