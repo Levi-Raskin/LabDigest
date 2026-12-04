@@ -50,8 +50,11 @@ def _recall(scores: Sequence[int], t: int) -> float:
 
 def choose_threshold(own: Sequence[int], stream: Sequence[int], *, stream_days: int, cited: Sequence[int] = (),
                      target_recall: float = 0.90, min_recall: float = 0.75, max_items_per_week: int = 25,
-                     lo: int = LO, hi: int = HI) -> ThresholdChoice:
+                     lo: int = LO, hi: int = HI, stream_scale: float = 1.0) -> ThresholdChoice:
     """The rules of spec section 8, step 2, on plain lists of scores (so they are testable on synthetic data).
+
+    `stream_scale` is how many stored papers each judged stream paper stands for (stored papers divided by judged
+    ones), so that judging a sample of a big stream still projects the volume of the whole stream.
 
     1. Start from the highest value in lo..hi where at least `target_recall` of own-work positives score at or above it.
     2. If the projected weekly volume there exceeds the cap, raise the value one step at a time until it fits,
@@ -63,7 +66,7 @@ def choose_threshold(own: Sequence[int], stream: Sequence[int], *, stream_days: 
     out = ThresholdChoice(DEFAULT_THRESHOLD, DEFAULT_THRESHOLD)
     out.recall_own = {t: _recall(own, t) for t in rng}
     out.recall_cited = {t: _recall(cited, t) for t in rng}
-    out.weekly = {t: sum(1 for s in stream if s >= t) * 7.0 / days for t in rng}
+    out.weekly = {t: sum(1 for s in stream if s >= t) * stream_scale * 7.0 / days for t in rng}
     if not own:
         out.warnings.append(
             f"No own-work positives could be scored, so the threshold stays at the default ({DEFAULT_THRESHOLD}).")
@@ -137,6 +140,29 @@ def pick_stream(store: Store, days: int, limit: int, seed: int = 11) -> list[Pap
     return papers
 
 
+def stream_coverage(store: Store, days: int) -> tuple[int, int]:
+    """(stored papers in the window that can be judged, days of that window the stored papers actually span).
+
+    A cache that only goes back three days must not be read as fourteen days of papers.
+    """
+    import datetime as dt
+
+    today = dt.date.today()
+    since = (today - dt.timedelta(days=days)).isoformat()
+    n, firsts = 0, []
+    for p in store.papers_published_since(since):
+        if len(p.abstract) < 40:
+            continue
+        n += 1
+        try:
+            firsts.append(dt.date.fromisoformat(p.published_at[:10]))
+        except ValueError:
+            continue
+    if not firsts:
+        return n, max(days, 1)
+    return n, min(max(days, 1), max(1, (today - min(firsts)).days + 1))
+
+
 # --------------------------------------------------------------------------- the run
 @dataclass
 class Scored:
@@ -156,6 +182,7 @@ class CalibrationResult:
     n_cited: int = 0
     n_neg: int = 0
     n_stream: int = 0
+    stream_pool: int = 0
     n_failed: int = 0
     stream_days: int = 0
     prefilter_recall: float | None = None
@@ -227,6 +254,8 @@ def calibrate(cfg: Config, store: Store, lp: LoadedProfile, judge, *, embed_llm=
         n_neg_target = min(n_neg_target, judge_negatives)
     negs = pick_negatives(store, lp, n_neg_target)
     stream = pick_stream(store, cal.stream_days, stream_limit)
+    stream_pool, covered_days = stream_coverage(store, cal.stream_days)
+    stream_scale = max(stream_pool / len(stream), 1.0) if stream else 1.0
     warns: list[str] = []
     if not own:
         warns.append("No own-work positives are available (run `labdigest bootstrap` first); the threshold stays at the default.")
@@ -242,16 +271,19 @@ def calibrate(cfg: Config, store: Store, lp: LoadedProfile, judge, *, embed_llm=
     s_neg = _judge_all(judge, negs, progress, "distant negatives")
     s_stream = _judge_all(judge, stream, progress, "recent stream")
 
-    rec, pf, pf_warn = check_prefilter(cfg, store, lp, embed_llm, own + cited, stream)
-    warns += pf_warn
     choice = choose_threshold(
-        [s.score for s in s_own], [s.score for s in s_stream], stream_days=cal.stream_days,
+        [s.score for s in s_own], [s.score for s in s_stream], stream_days=covered_days, stream_scale=stream_scale,
         cited=[s.score for s in s_cited], target_recall=cal.target_recall, min_recall=cal.min_recall,
         max_items_per_week=cal.max_items_per_week)
+    # The prefilter must keep what the judge would flag. A person cites things outside their interests (and those
+    # score low), so only the works the judge recognises at the chosen threshold count against the prefilter.
+    recognised = [s.paper for s in s_own + s_cited if s.ok and s.score >= choice.threshold]
+    rec, pf, pf_warn = check_prefilter(cfg, store, lp, embed_llm, recognised or own + cited, stream)
+    warns += pf_warn
     warns += choice.warnings
     res = CalibrationResult(
         profile=lp.name, profile_hash=phash, model=model, choice=choice, n_own=len(s_own), n_cited=len(s_cited),
-        n_neg=len(s_neg), n_stream=len(s_stream), stream_days=cal.stream_days, prefilter_recall=rec, prefilter=pf,
+        n_neg=len(s_neg), n_stream=len(s_stream), stream_pool=stream_pool, stream_days=covered_days, prefilter_recall=rec, prefilter=pf,
         n_failed=sum(1 for s in s_own + s_cited + s_neg + s_stream if not s.ok), warnings=warns,
         top_stream=sorted(s_stream, key=lambda s: -s.score)[:5], low_own=sorted(s_own, key=lambda s: s.score)[:5])
     if s_neg:
@@ -274,7 +306,7 @@ def save(cfg: Config, store: Store, lp: LoadedProfile, res: CalibrationResult) -
         "recall_cited": {str(k): round(v, 4) for k, v in c.recall_cited.items()},
         "weekly_volume": {str(k): round(v, 2) for k, v in c.weekly.items()},
         "prefilter_recall": res.prefilter_recall, "prefilter": res.prefilter,
-        "counts": {"own": res.n_own, "cited": res.n_cited, "negatives": res.n_neg, "stream": res.n_stream,
+        "counts": {"own": res.n_own, "cited": res.n_cited, "negatives": res.n_neg, "stream": res.n_stream, "stream_pool": res.stream_pool,
                    "judge_failures": res.n_failed, "stream_days": res.stream_days},
         "negatives_pass_rate": res.negatives_pass_rate, "warnings": res.warnings,
     }
@@ -294,9 +326,10 @@ def format_report(res: CalibrationResult) -> str:
     L.append(f"Chosen threshold: {res.threshold}"
              + ("" if res.threshold == c.target_value else f"  (raised from {c.target_value} to fit the weekly volume cap)"))
     L.append(f"Positives: {res.n_own} own works, {res.n_cited} cited works. Distant negatives: {res.n_neg}. "
-             f"Recent stream: {res.n_stream} papers over {res.stream_days} days. Judge failures counted as misses: {res.n_failed}.")
+             f"Recent stream: {res.n_stream} papers" + (f" sampled from {res.stream_pool} stored" if res.stream_pool > res.n_stream else "")
+             + f" over {res.stream_days} days. Judge failures counted as misses: {res.n_failed}.")
     if res.prefilter_recall is not None:
-        L.append(f"Prefilter passed {res.prefilter_recall:.0%} of positives to the judge (target 98%)"
+        L.append(f"Prefilter passed {res.prefilter_recall:.0%} of the works the judge recognised (target 98%)"
                  + (f"; this profile now uses min_sim {res.prefilter['min_sim']}, top_n {res.prefilter['top_n']}" if res.prefilter else "") + ".")
     else:
         L.append("Prefilter is off, so every paper goes to the judge.")

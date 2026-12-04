@@ -642,6 +642,7 @@ def calibrate(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     stream_limit: Annotated[int, typer.Option("--stream-limit", help="At most this many recent papers are judged for the volume estimate.")] = 300,
+    negatives: Annotated[Optional[int], typer.Option("--negatives", min=0, help="Judge at most this many obviously unrelated papers (default: 3 per positive).")] = None,
     dry: Annotated[bool, typer.Option("--no-write", help="Show the report without saving the threshold.")] = False,
     skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
@@ -654,9 +655,31 @@ def calibrate(
     sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
     with sess.store() as store:
-        res = calibrate_profile(sess.cfg, store, lp, progress=lambda m: say("  " + m), stream_limit=stream_limit, write=not dry)
+        res = calibrate_profile(sess.cfg, store, lp, progress=lambda m: say("  " + m), stream_limit=stream_limit,
+                                judge_negatives=negatives, write=not dry)
     say(format_report(res))
     say("(not saved: --no-write)" if dry else f"Saved to profiles/{lp.name}/calibration.json.")
+
+
+@app.command("prepare-calibration")
+@guarded
+def prepare_calibration(
+    ctx: typer.Context,
+    profile: ProfileOpt = None,
+    max_cited: Annotated[Optional[int], typer.Option("--max-cited", min=0, help="Use at most this many cited works (default: from tuning.yaml, else 40).")] = None,
+    config: ConfigOpt = None,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Choose which of your own and cited works `calibrate` uses (drops cited topics you would not read). No model, no network."""
+    from labdigest.tuning import format_result, prepare
+
+    sess = open_session(ctx, config, verbose)
+    lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
+    try:
+        res = prepare(lp, max_cited=max_cited)
+    except ValueError as e:
+        raise UserError(str(e)) from None
+    say(format_result(res))
 
 
 @app.command()
@@ -665,6 +688,7 @@ def preview(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     days: Annotated[int, typer.Option("--days")] = 7,
+    max_papers: Annotated[int, typer.Option("--max-papers", min=1, help="Judge at most this many of the newest cached papers. Papers already judged are free, so a later run with a larger number only judges the extra ones.")] = 200,
     skip_gates: SkipGatesOpt = False,
     config: ConfigOpt = None,
     verbose: VerboseOpt = False,
@@ -677,7 +701,7 @@ def preview(
     sess = open_session(ctx, config, verbose, skip_gates=skip_gates)
     lp = pick_profiles(sess.cfg, profile, enabled_only=False, one=True)
     with sess.store() as store, Models(sess.cfg).judge() as srv:
-        pv = make_preview(sess.cfg, store, lp, Judge(srv, lp), days=days)
+        pv = make_preview(sess.cfg, store, lp, Judge(srv, lp), days=days, max_papers=max_papers)
     say(f"Preview: {pv.n_shown} shown, {pv.n_near} near miss(es) from {pv.n_papers} papers ({pv.judged_now} judged now, {pv.failed} failed)."
         + (f"\n  Open: {pv.path}" if pv.path else f"\n  {pv.note}"))
     say("Nothing was emailed.")

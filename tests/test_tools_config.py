@@ -40,6 +40,16 @@ def test_preview_writes_a_preview_file_and_never_sends(cfg, store, profile, pape
     assert store.last_sent_digest_at(profile.name) is None  # previews never count as sent
 
 
+def test_preview_max_papers_judges_only_the_newest_few_and_a_rerun_adds_the_rest(cfg, store, profile, papers):
+    for p in today_papers(papers):
+        store.upsert_paper(p)
+    with Models(cfg).judge() as srv:
+        first = tools.preview(cfg, store, profile, Judge(srv, profile), days=3, max_papers=2)
+        again = tools.preview(cfg, store, profile, Judge(srv, profile), days=3, max_papers=4)
+    assert (first.n_papers, first.judged_now) == (2, 2)
+    assert (again.n_papers, again.judged_now) == (4, 2)  # the two judged before are not judged again
+
+
 def test_preview_with_no_cached_papers_explains_what_to_do(cfg, store, profile):
     with Models(cfg).judge() as srv:
         pv = tools.preview(cfg, store, profile, Judge(srv, profile), days=3)

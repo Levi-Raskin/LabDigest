@@ -75,14 +75,16 @@ def chat_fn(srv: LlmServer, max_tokens: int = 3000) -> Callable[[list[dict]], st
 
 
 def calibrate_profile(cfg: Config, store: Store, lp: LoadedProfile, *, models: Models | None = None,
-                      progress: Callable[[str], None] | None = None, stream_limit: int = 300, write: bool = True):
+                      progress: Callable[[str], None] | None = None, stream_limit: int = 300,
+                      judge_negatives: int | None = None, write: bool = True):
     """Run `calibrate` with the managed servers started and always stopped afterwards."""
     from labdigest.calibrate import calibrate
 
     models = models or Models(cfg)
     with models.embed_server() as emb, models.judge() as srv:
         judge = Judge(srv, lp)
-        return calibrate(cfg, store, lp, judge, embed_llm=emb, stream_limit=stream_limit, progress=progress, write=write)
+        return calibrate(cfg, store, lp, judge, embed_llm=emb, stream_limit=stream_limit, judge_negatives=judge_negatives,
+                         progress=progress, write=write)
 
 
 @dataclass
